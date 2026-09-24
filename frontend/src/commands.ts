@@ -70,6 +70,44 @@ export function findInvalidCommandChar(commands: string): InvalidChar | null {
   return null;
 }
 
+/**
+ * Temporary: S/s are not sent to the controller (spindle relay is unwired).
+ * Consecutive identical spindle letters collapse to one prompt.
+ */
+export type CommandSegment =
+  | { kind: "spindle-on" }
+  | { kind: "spindle-off" }
+  | { kind: "send"; commands: string };
+
+export function splitManualSpindle(commands: string): CommandSegment[] {
+  const segments: CommandSegment[] = [];
+  let pending = "";
+
+  function flushSend() {
+    if (pending.length === 0) {
+      return;
+    }
+    segments.push({ kind: "send", commands: pending });
+    pending = "";
+  }
+
+  for (const character of commands) {
+    if (character !== "S" && character !== "s") {
+      pending += character;
+      continue;
+    }
+    flushSend();
+    const kind = character === "S" ? "spindle-on" : "spindle-off";
+    const previous = segments[segments.length - 1];
+    if (previous?.kind === kind) {
+      continue;
+    }
+    segments.push({ kind });
+  }
+  flushSend();
+  return segments;
+}
+
 export function axisPairs(defs: CommandDef[]): [CommandDef, CommandDef][] {
   const pairs: [CommandDef, CommandDef][] = [];
   for (let i = 0; i < defs.length; i += 2) {

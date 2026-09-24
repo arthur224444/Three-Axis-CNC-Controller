@@ -17,6 +17,7 @@ import {
   SPINDLE_ON,
   axisPairs,
   findInvalidCommandChar,
+  splitManualSpindle,
   type CommandDef,
 } from "./commands";
 import { clearPassphrase, loadPassphrase, savePassphrase } from "./passphrase";
@@ -207,6 +208,7 @@ export default function App() {
   const [repeat, setRepeat] = useState(1);
   const [commandString, setCommandString] = useState("");
   const [commandWarn, setCommandWarn] = useState<string | null>(null);
+  const [manualNotice, setManualNotice] = useState<string | null>(null);
 
   const refreshHealth = useCallback(async () => {
     try {
@@ -237,12 +239,14 @@ export default function App() {
     setResult(next);
   }
 
-  async function runCommand(send: (passphrase: string) => Promise<CommandResult>) {
+  async function runCommand(
+    send: (passphrase: string) => Promise<CommandResult>,
+  ): Promise<CommandResult | null> {
     const passphrase = loadPassphrase();
     if (passphrase === null) {
       setUnlocked(false);
       setGateError("Passphrase is missing. Enter it again.");
-      return;
+      return null;
     }
     setBusy(true);
     setCommandWarn(null);
@@ -250,12 +254,13 @@ export default function App() {
       const next = await send(passphrase);
       if (next.unauthorized) {
         lockoutFrom401(next);
-        return;
+        return next;
       }
       setResult(next);
+      return next;
     } catch (error) {
       const message = error instanceof Error ? error.message : "Request failed";
-      setResult({
+      const failed: CommandResult = {
         httpStatus: 0,
         success: false,
         message,
@@ -264,23 +269,43 @@ export default function App() {
         failing_frame_index: null,
         error: "network",
         unauthorized: false,
-      });
+      };
+      setResult(failed);
+      return failed;
     } finally {
       setBusy(false);
     }
   }
 
   function handleSingle(command: CommandDef) {
+    setManualNotice(null);
     void runCommand((passphrase) => postSingleCommand(command.path, passphrase, repeat));
   }
 
+  function askSpindle(on: boolean) {
+    window.alert(on ? "Please switch the spindle on." : "Please switch the spindle off.");
+  }
+
+  function handleSpindle(command: CommandDef) {
+    const on = command.letter === "S";
+    askSpindle(on);
+    setResult(null);
+    setCommandWarn(null);
+    setManualNotice(
+      on
+        ? "Nothing was sent to the controller. Switch the spindle on by hand."
+        : "Nothing was sent to the controller. Switch the spindle off by hand.",
+    );
+  }
+
   function handleEstopTrigger(_command: CommandDef) {
+    setManualNotice(null);
     void runCommand((passphrase) =>
       postSingleCommand(ESTOP_TRIGGER.path, passphrase, 1),
     );
   }
 
-  function handleBatch() {
+  async function handleBatch() {
     const commands = commandString;
     if (commands.length === 0) {
       setCommandWarn("Command string is empty.");
@@ -293,7 +318,43 @@ export default function App() {
       );
       return;
     }
-    void runCommand((passphrase) => postBatchCommands(commands, passphrase));
+
+    const segments = splitManualSpindle(commands);
+    const asked: string[] = [];
+    let sentAny = false;
+
+    for (const segment of segments) {
+      if (segment.kind === "spindle-on" || segment.kind === "spindle-off") {
+        const on = segment.kind === "spindle-on";
+        askSpindle(on);
+        asked.push(on ? "on" : "off");
+        continue;
+      }
+      const next = await runCommand((passphrase) =>
+        postBatchCommands(segment.commands, passphrase),
+      );
+      if (next === null || next.unauthorized) {
+        return;
+      }
+      sentAny = true;
+      if (!next.success) {
+        setManualNotice(
+          asked.length === 0
+            ? null
+            : `Stopped after a failed command. Already asked you to switch the spindle ${asked.join(", then ")}.`,
+        );
+        return;
+      }
+    }
+
+    if (!sentAny) {
+      setResult(null);
+    }
+    setManualNotice(
+      asked.length === 0
+        ? null
+        : `Nothing spindle-related was sent. Asked you to switch the spindle ${asked.join(", then ")}.`,
+    );
   }
 
   function handleForget() {
@@ -336,6 +397,7 @@ export default function App() {
       </header>
 
       <ResultPanel result={result} busy={busy} />
+      {manualNotice !== null ? <p className="manual-banner">{manualNotice}</p> : null}
 
       <section className="panel">
         <h2>Jog</h2>
@@ -366,19 +428,22 @@ export default function App() {
 
       <section className="panel panel-spindle">
         <h2>Spindle</h2>
-        <p className="hint">Separated from jogs so these are harder to tap by accident.</p>
+        <p className="hint">
+          Temporary: these buttons do not talk to the controller. You will be
+          asked to switch the spindle by hand until the relay is wired.
+        </p>
         <div className="hazard-row">
           <CommandButton
             command={SPINDLE_OFF}
             disabled={busy}
             className="btn btn-spindle-off"
-            onSend={handleSingle}
+            onSend={handleSpindle}
           />
           <CommandButton
             command={SPINDLE_ON}
             disabled={busy}
             className="btn btn-spindle-on"
-            onSend={handleSingle}
+            onSend={handleSpindle}
           />
         </div>
       </section>
@@ -386,8 +451,9 @@ export default function App() {
       <section className="panel panel-estop">
         <h2>Emergency stop</h2>
         <p className="hint">
-          Trigger latches e-stop and cuts the spindle. Reset clears the latch so
-          normal jogs can resume. Trigger always sends once, ignoring Repeat.
+          Trigger still sends E and latches e-stop. The spindle switch is manual,
+          so also switch the spindle off. Reset clears the latch so normal jogs
+          can resume. Trigger always sends once, ignoring Repeat.
         </p>
         <div className="estop-stack">
           <CommandButton
@@ -417,7 +483,10 @@ export default function App() {
 
       <section className="panel">
         <h2>Repeat</h2>
-        <p className="hint">Applies to the single-command buttons above (1–100), not the string or emergency-stop trigger.</p>
+        <p className="hint">
+          Applies to the single-command buttons above (1–100), not the string,
+          spindle, or emergency-stop trigger.
+        </p>
         <label className="repeat">
           <span>Times</span>
           <input
@@ -443,7 +512,9 @@ export default function App() {
         <h2>Command string</h2>
         <p className="hint">
           Alphabet <code>{PROTOCOL_ALPHABET}</code> (case-sensitive). Sent as{" "}
-          <code>POST /commands</code>.
+          <code>POST /commands</code>. <code>S</code> and <code>s</code> are not
+          sent: you will be asked to switch the spindle on or off by hand, in
+          order, and the other characters are still sent.
         </p>
         <textarea
           className="command-input"
@@ -465,7 +536,9 @@ export default function App() {
           type="button"
           className="btn btn-primary"
           disabled={busy}
-          onClick={handleBatch}
+          onClick={() => {
+            void handleBatch();
+          }}
         >
           Send
         </button>

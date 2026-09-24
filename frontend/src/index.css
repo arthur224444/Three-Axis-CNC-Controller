@@ -335,6 +335,14 @@ h2 {
   background: var(--fail);
 }
 
+.manual-banner {
+  margin: 0;
+  padding: 0.65rem 0.75rem;
+  border-radius: 8px;
+  background: var(--forced);
+  border: 1px solid var(--forced-border);
+}
+
 .panel-estop {
   margin-top: 0.15rem;
 }
