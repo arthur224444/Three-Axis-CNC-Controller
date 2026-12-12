@@ -1,0 +1,35 @@
+# Start the CNC API on boot. Edit User, Group, WorkingDirectory, and
+# ExecStart before copying this file to the Pi:
+#
+#   sudo cp cnc-api.service /etc/systemd/system/cnc-api.service
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now cnc-api.service
+#   systemctl status cnc-api.service
+#
+# Logs: journalctl -u cnc-api.service -e
+#
+# Replace YOUR_USER with the output of `whoami`. Replace the path with the
+# output of `pwd` run inside the pi5/ directory. Keep the quotes on ExecStart.
+#
+# The API opens the serial port once at startup. This unit starts when
+# /dev/ttyACM0 appears and stops if that device goes away. If the Pico
+# enumerates as /dev/ttyACM1, change ttyACM0 in After=, BindsTo=, and WantedBy=.
+
+[Unit]
+Description=Three Axis CNC API
+After=network-online.target dev-ttyACM0.device
+Wants=network-online.target
+BindsTo=dev-ttyACM0.device
+
+[Service]
+Type=simple
+User=YOUR_USER
+Group=YOUR_USER
+SupplementaryGroups=dialout
+WorkingDirectory=/home/YOUR_USER/Three Axis CNC Controller/pi5
+ExecStart="/home/YOUR_USER/Three Axis CNC Controller/pi5/venv/bin/python" -m cnc_api
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=dev-ttyACM0.device

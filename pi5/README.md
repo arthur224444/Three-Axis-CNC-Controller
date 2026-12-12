@@ -72,6 +72,45 @@ docs: `/docs`.
 
 HTTP only — no TLS. See [Security](#security).
 
+## Start on boot
+
+`pi5/cnc-api.service` is a systemd unit for Ubuntu on the Pi. It runs the same
+`python -m cnc_api` command, using the virtualenv directly, and it also serves
+the control UI. The unit starts when the Pico appears as `/dev/ttyACM0` and
+stops if that device goes away.
+
+On the Pi, from the `pi5/` directory:
+
+```bash
+whoami
+pwd
+```
+
+Edit `cnc-api.service` before installing it. Set `User` and `Group` to the
+`whoami` output. Set `WorkingDirectory` to the `pwd` output. Set `ExecStart`
+to that same directory plus `/venv/bin/python`, and keep the quotes. If
+`ls /dev/ttyACM*` shows `/dev/ttyACM1` rather than `/dev/ttyACM0`, change
+`ttyACM0` in `After=`, `BindsTo=`, and `WantedBy=`.
+
+Copy it into systemd's directory, then enable, start, and check it:
+
+```bash
+sudo cp cnc-api.service /etc/systemd/system/cnc-api.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now cnc-api.service
+systemctl status cnc-api.service
+```
+
+`enable --now` starts it immediately and again on every boot. After a later
+edit, copy the file again, run `daemon-reload`, then
+`sudo systemctl restart cnc-api.service`.
+
+Logs:
+
+```bash
+journalctl -u cnc-api.service -e
+```
+
 ## Control UI
 
 The browser UI lives in `frontend/` (Vite + React). **Build it on a laptop**,
