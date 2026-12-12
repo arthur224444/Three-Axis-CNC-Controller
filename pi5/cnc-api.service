@@ -23,11 +23,11 @@ BindsTo=dev-ttyACM0.device
 
 [Service]
 Type=simple
-User=YOUR_USER
-Group=YOUR_USER
+User=bodge
+Group=bodge
 SupplementaryGroups=dialout
-WorkingDirectory=/home/YOUR_USER/Three Axis CNC Controller/pi5
-ExecStart="/home/YOUR_USER/Three Axis CNC Controller/pi5/venv/bin/python" -m cnc_api
+WorkingDirectory=/home/bodge/Documents/Three-Axis-CNC-Controller/pi5
+ExecStart="/home/bodge/Documents/Three-Axis-CNC-Controller/pi5/venv/bin/python" -m cnc_api
 Restart=on-failure
 RestartSec=3
 
