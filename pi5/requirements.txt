@@ -1,5 +1,8 @@
 # spidev is Pi/Linux-only and is not used by the HTTP API. Comment out on Windows.
 spidev==3.8
+# Bench test only (stepper_driver_bench_test.py). lgpio is Pi/Linux-only; comment it out on Windows.
+gpiozero==2.0.1.post3
+lgpio==0.2.2.0
 pyserial==3.5
 fastapi==0.115.12
 uvicorn==0.34.3
