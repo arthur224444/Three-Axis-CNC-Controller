@@ -24,7 +24,7 @@ npm run dev
 ```
 
 Open the URL Vite prints (usually `http://localhost:5173/`). Vite proxies
-`/health`, `/commands`, `/axis`, `/spindle`, `/emergency-stop`, `/noop`, and
+`/health`, `/commands`, `/axis`, `/spindle`, `/emergency-stop`, `/motion`, `/noop`, and
 `/docs` to `http://127.0.0.1:8000`. There is no hardcoded LAN IP and no
 production API base URL — the UI always uses relative paths such as
 `fetch("/health")`.

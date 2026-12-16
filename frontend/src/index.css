@@ -178,6 +178,29 @@ h2 {
   font-size: 0.85rem;
 }
 
+.btn-motion-on {
+  background: var(--ok);
+  font-weight: 650;
+}
+
+.btn-motion-off {
+  background: var(--spindle-off);
+  font-weight: 650;
+}
+
+.motion-status {
+  margin: 0 0 0.75rem;
+  font-weight: 650;
+}
+
+.motion-on {
+  color: #7dcea0;
+}
+
+.motion-off {
+  color: #f0c36d;
+}
+
 .btn-jog {
   background: var(--jog);
 }
@@ -333,6 +356,10 @@ h2 {
   padding: 0.65rem 0.75rem;
   border-radius: 8px;
   background: var(--fail);
+}
+
+.panel .error-banner {
+  margin: 0 0 0.75rem;
 }
 
 .panel-estop {

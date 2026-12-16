@@ -14,6 +14,12 @@ typedef struct {
     int success;
 } StepReturnData;
 
+void initialise_motion_outputs(void);
+
+void set_motion_enabled(int enabled);
+
+AxisInfo axis_info_for(char label);
+
 StepReturnData step(AxisInfo, int, int, int, int);
 
 #endif

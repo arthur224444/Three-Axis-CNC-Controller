@@ -11,17 +11,23 @@ import {
   ESTOP_TRIGGER,
   FORCED,
   JOG,
+  MOTION_DISABLE,
+  MOTION_ENABLE,
   NOOP,
   PROTOCOL_ALPHABET,
   SPINDLE_OFF,
   SPINDLE_ON,
+  STEP_LETTERS,
   axisPairs,
+  containsStepCommand,
   findInvalidCommandChar,
+  motionEnabledAfter,
   type CommandDef,
 } from "./commands";
 import { clearPassphrase, loadPassphrase, savePassphrase } from "./passphrase";
 
 const HEALTH_POLL_MS = 4000;
+const MOTION_REQUIRED = "You need to press Enable motion first.";
 
 function healthClass(health: HealthStatus | null, unreachable: boolean): string {
   if (unreachable || health === null) {
@@ -207,6 +213,8 @@ export default function App() {
   const [repeat, setRepeat] = useState(1);
   const [commandString, setCommandString] = useState("");
   const [commandWarn, setCommandWarn] = useState<string | null>(null);
+  const [motionEnabled, setMotionEnabled] = useState(false);
+  const [motionWarn, setMotionWarn] = useState<string | null>(null);
 
   const refreshHealth = useCallback(async () => {
     try {
@@ -237,12 +245,14 @@ export default function App() {
     setResult(next);
   }
 
-  async function runCommand(send: (passphrase: string) => Promise<CommandResult>) {
+  async function runCommand(
+    send: (passphrase: string) => Promise<CommandResult>,
+  ): Promise<CommandResult | null> {
     const passphrase = loadPassphrase();
     if (passphrase === null) {
       setUnlocked(false);
       setGateError("Passphrase is missing. Enter it again.");
-      return;
+      return null;
     }
     setBusy(true);
     setCommandWarn(null);
@@ -250,12 +260,13 @@ export default function App() {
       const next = await send(passphrase);
       if (next.unauthorized) {
         lockoutFrom401(next);
-        return;
+        return next;
       }
       setResult(next);
+      return next;
     } catch (error) {
       const message = error instanceof Error ? error.message : "Request failed";
-      setResult({
+      const failed: CommandResult = {
         httpStatus: 0,
         success: false,
         message,
@@ -264,14 +275,41 @@ export default function App() {
         failing_frame_index: null,
         error: "network",
         unauthorized: false,
-      });
+      };
+      setResult(failed);
+      return failed;
     } finally {
       setBusy(false);
     }
   }
 
+  function refuseUntilMotionEnabled(): boolean {
+    if (motionEnabled) {
+      return false;
+    }
+    setMotionWarn(MOTION_REQUIRED);
+    window.alert(MOTION_REQUIRED);
+    return true;
+  }
+
   function handleSingle(command: CommandDef) {
+    if (STEP_LETTERS.includes(command.letter) && refuseUntilMotionEnabled()) {
+      return;
+    }
     void runCommand((passphrase) => postSingleCommand(command.path, passphrase, repeat));
+  }
+
+  async function handleMotion(enabled: boolean) {
+    const command = enabled ? MOTION_ENABLE : MOTION_DISABLE;
+    const next = await runCommand((passphrase) =>
+      postSingleCommand(command.path, passphrase, 1),
+    );
+    if (next !== null && next.success) {
+      setMotionEnabled(enabled);
+      if (enabled) {
+        setMotionWarn(null);
+      }
+    }
   }
 
   function handleEstopTrigger(_command: CommandDef) {
@@ -280,7 +318,7 @@ export default function App() {
     );
   }
 
-  function handleBatch() {
+  async function handleBatch() {
     const commands = commandString;
     if (commands.length === 0) {
       setCommandWarn("Command string is empty.");
@@ -293,7 +331,24 @@ export default function App() {
       );
       return;
     }
-    void runCommand((passphrase) => postBatchCommands(commands, passphrase));
+    if (containsStepCommand(commands) && !motionEnabled) {
+      setCommandWarn(MOTION_REQUIRED);
+      setMotionWarn(MOTION_REQUIRED);
+      window.alert(MOTION_REQUIRED);
+      return;
+    }
+    const next = await runCommand((passphrase) => postBatchCommands(commands, passphrase));
+    if (
+      next !== null &&
+      next.frames_sent.length > 0 &&
+      (next.success || next.error === null)
+    ) {
+      const enabledNow = motionEnabledAfter(next.frames_sent.join(""), motionEnabled);
+      setMotionEnabled(enabledNow);
+      if (enabledNow) {
+        setMotionWarn(null);
+      }
+    }
   }
 
   function handleForget() {
@@ -338,8 +393,45 @@ export default function App() {
       <ResultPanel result={result} busy={busy} />
 
       <section className="panel">
+        <h2>Motion</h2>
+        <p className="hint">
+          Enable motion powers every stepper driver and leaves them on, so the
+          motors hold position, until you press Disable motion.
+        </p>
+        <p className={motionEnabled ? "motion-status motion-on" : "motion-status motion-off"}>
+          {motionEnabled ? "Motion enabled" : "Motion disabled"}
+        </p>
+        {motionWarn !== null ? <p className="error-banner">{motionWarn}</p> : null}
+        <div className="hazard-row">
+          <button
+            type="button"
+            className="btn btn-motion-on"
+            disabled={busy}
+            onClick={() => {
+              void handleMotion(true);
+            }}
+          >
+            Enable motion
+          </button>
+          <button
+            type="button"
+            className="btn btn-motion-off"
+            disabled={busy}
+            onClick={() => {
+              void handleMotion(false);
+            }}
+          >
+            Disable motion
+          </button>
+        </div>
+      </section>
+
+      <section className="panel">
         <h2>Jog</h2>
-        <p className="hint">Normal steps. Blocked while emergency stop is latched.</p>
+        <p className="hint">
+          Normal steps. Press Enable motion first. Blocked while emergency stop
+          is latched.
+        </p>
         <AxisRows
           defs={JOG}
           disabled={busy}
@@ -351,8 +443,8 @@ export default function App() {
       <section className="panel panel-forced">
         <h2>Forced override</h2>
         <p className="hint">
-          Ignores emergency stop. Use to jog off a tripped limit — not for normal
-          moves.
+          Ignores emergency stop, and still needs Enable motion. Use to jog off
+          a tripped limit — not for normal moves.
         </p>
         <AxisRows
           defs={FORCED}
@@ -417,7 +509,10 @@ export default function App() {
 
       <section className="panel">
         <h2>Repeat</h2>
-        <p className="hint">Applies to the single-command buttons above (1–100), not the string or emergency-stop trigger.</p>
+        <p className="hint">
+          Applies to the single-command buttons above (1–100), not the string,
+          motion, or emergency-stop trigger.
+        </p>
         <label className="repeat">
           <span>Times</span>
           <input
