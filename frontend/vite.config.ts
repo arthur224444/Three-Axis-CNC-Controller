@@ -20,6 +20,7 @@ export default defineConfig({
       "/axis": apiProxy,
       "/spindle": apiProxy,
       "/emergency-stop": apiProxy,
+      "/motion": apiProxy,
       "/noop": apiProxy,
       "/docs": apiProxy,
       "/redoc": apiProxy,

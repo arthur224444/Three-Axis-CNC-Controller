@@ -1,5 +1,8 @@
 /** Firmware alphabet. Letter case is significant. */
-export const PROTOCOL_ALPHABET = "XxYyZzAaBbCcSsERn";
+export const PROTOCOL_ALPHABET = "XxYyZzAaBbCcMmSsERn";
+
+/** Jog and forced-step letters. These need Enable motion first. */
+export const STEP_LETTERS = "XxYyZzAaBbCc";
 
 export type CommandDef = {
   letter: string;
@@ -24,6 +27,18 @@ export const FORCED: CommandDef[] = [
   { letter: "c", label: "Force step Z negative (c)", path: "/axis/z/backward/forced" },
   { letter: "C", label: "Force step Z positive (C)", path: "/axis/z/forward/forced" },
 ];
+
+export const MOTION_ENABLE: CommandDef = {
+  letter: "M",
+  label: "Enable motion",
+  path: "/motion/enable",
+};
+
+export const MOTION_DISABLE: CommandDef = {
+  letter: "m",
+  label: "Disable motion",
+  path: "/motion/disable",
+};
 
 export const SPINDLE_ON: CommandDef = {
   letter: "S",
@@ -59,6 +74,28 @@ export type InvalidChar = {
   character: string;
   index: number;
 };
+
+export function containsStepCommand(commands: string): boolean {
+  for (const character of commands) {
+    if (STEP_LETTERS.includes(character)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Last M/m in a command string wins. Other characters leave the flag alone. */
+export function motionEnabledAfter(commands: string, current: boolean): boolean {
+  let enabled = current;
+  for (const character of commands) {
+    if (character === "M") {
+      enabled = true;
+    } else if (character === "m") {
+      enabled = false;
+    }
+  }
+  return enabled;
+}
 
 export function findInvalidCommandChar(commands: string): InvalidChar | null {
   for (let index = 0; index < commands.length; index += 1) {

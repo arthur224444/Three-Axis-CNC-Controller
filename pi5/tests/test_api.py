@@ -29,7 +29,7 @@ def test_commands_catalog_requires_no_auth(client: TestClient) -> None:
     assert response.status_code == 200
     body = response.json()
     characters = {item["character"] for item in body["commands"]}
-    assert characters == set("XxYyZzAaBbCcSsERn")
+    assert characters == set("XxYyZzAaBbCcMmSsERn")
     assert body["message_length"] == 10
     assert body["padding"] == "n"
 
@@ -238,6 +238,8 @@ def test_forced_and_spindle_paths_map_to_protocol_characters(
         ("/spindle/on", "S"),
         ("/emergency-stop", "E"),
         ("/emergency-stop/reset", "R"),
+        ("/motion/enable", "M"),
+        ("/motion/disable", "m"),
     ]
     for path, character in expected:
         client.app.state.controller.backend.frames_written.clear()

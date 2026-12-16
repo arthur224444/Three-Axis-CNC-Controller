@@ -11,18 +11,24 @@ import {
   ESTOP_TRIGGER,
   FORCED,
   JOG,
+  MOTION_DISABLE,
+  MOTION_ENABLE,
   NOOP,
   PROTOCOL_ALPHABET,
   SPINDLE_OFF,
   SPINDLE_ON,
+  STEP_LETTERS,
   axisPairs,
+  containsStepCommand,
   findInvalidCommandChar,
+  motionEnabledAfter,
   splitManualSpindle,
   type CommandDef,
 } from "./commands";
 import { clearPassphrase, loadPassphrase, savePassphrase } from "./passphrase";
 
 const HEALTH_POLL_MS = 4000;
+const MOTION_REQUIRED = "You need to press Enable motion first.";
 
 function healthClass(health: HealthStatus | null, unreachable: boolean): string {
   if (unreachable || health === null) {
@@ -209,6 +215,8 @@ export default function App() {
   const [commandString, setCommandString] = useState("");
   const [commandWarn, setCommandWarn] = useState<string | null>(null);
   const [manualNotice, setManualNotice] = useState<string | null>(null);
+  const [motionEnabled, setMotionEnabled] = useState(false);
+  const [motionWarn, setMotionWarn] = useState<string | null>(null);
 
   const refreshHealth = useCallback(async () => {
     try {
@@ -277,8 +285,20 @@ export default function App() {
     }
   }
 
+  function refuseUntilMotionEnabled(): boolean {
+    if (motionEnabled) {
+      return false;
+    }
+    setMotionWarn(MOTION_REQUIRED);
+    window.alert(MOTION_REQUIRED);
+    return true;
+  }
+
   function handleSingle(command: CommandDef) {
     setManualNotice(null);
+    if (STEP_LETTERS.includes(command.letter) && refuseUntilMotionEnabled()) {
+      return;
+    }
     void runCommand((passphrase) => postSingleCommand(command.path, passphrase, repeat));
   }
 
@@ -296,6 +316,20 @@ export default function App() {
         ? "Nothing was sent to the controller. Switch the spindle on by hand."
         : "Nothing was sent to the controller. Switch the spindle off by hand.",
     );
+  }
+
+  async function handleMotion(enabled: boolean) {
+    setManualNotice(null);
+    const command = enabled ? MOTION_ENABLE : MOTION_DISABLE;
+    const next = await runCommand((passphrase) =>
+      postSingleCommand(command.path, passphrase, 1),
+    );
+    if (next !== null && next.success) {
+      setMotionEnabled(enabled);
+      if (enabled) {
+        setMotionWarn(null);
+      }
+    }
   }
 
   function handleEstopTrigger(_command: CommandDef) {
@@ -318,10 +352,17 @@ export default function App() {
       );
       return;
     }
+    if (containsStepCommand(commands) && !motionEnabled) {
+      setCommandWarn(MOTION_REQUIRED);
+      setMotionWarn(MOTION_REQUIRED);
+      window.alert(MOTION_REQUIRED);
+      return;
+    }
 
     const segments = splitManualSpindle(commands);
     const asked: string[] = [];
     let sentAny = false;
+    let motionNow = motionEnabled;
 
     for (const segment of segments) {
       if (segment.kind === "spindle-on" || segment.kind === "spindle-off") {
@@ -337,6 +378,13 @@ export default function App() {
         return;
       }
       sentAny = true;
+      if (next.frames_sent.length > 0 && (next.success || next.error === null)) {
+        motionNow = motionEnabledAfter(next.frames_sent.join(""), motionNow);
+        setMotionEnabled(motionNow);
+        if (motionNow) {
+          setMotionWarn(null);
+        }
+      }
       if (!next.success) {
         setManualNotice(
           asked.length === 0
@@ -400,8 +448,45 @@ export default function App() {
       {manualNotice !== null ? <p className="manual-banner">{manualNotice}</p> : null}
 
       <section className="panel">
+        <h2>Motion</h2>
+        <p className="hint">
+          Enable motion powers every stepper driver and leaves them on, so the
+          motors hold position, until you press Disable motion.
+        </p>
+        <p className={motionEnabled ? "motion-status motion-on" : "motion-status motion-off"}>
+          {motionEnabled ? "Motion enabled" : "Motion disabled"}
+        </p>
+        {motionWarn !== null ? <p className="error-banner">{motionWarn}</p> : null}
+        <div className="hazard-row">
+          <button
+            type="button"
+            className="btn btn-motion-on"
+            disabled={busy}
+            onClick={() => {
+              void handleMotion(true);
+            }}
+          >
+            Enable motion
+          </button>
+          <button
+            type="button"
+            className="btn btn-motion-off"
+            disabled={busy}
+            onClick={() => {
+              void handleMotion(false);
+            }}
+          >
+            Disable motion
+          </button>
+        </div>
+      </section>
+
+      <section className="panel">
         <h2>Jog</h2>
-        <p className="hint">Normal steps. Blocked while emergency stop is latched.</p>
+        <p className="hint">
+          Normal steps. Press Enable motion first. Blocked while emergency stop
+          is latched.
+        </p>
         <AxisRows
           defs={JOG}
           disabled={busy}
@@ -413,8 +498,8 @@ export default function App() {
       <section className="panel panel-forced">
         <h2>Forced override</h2>
         <p className="hint">
-          Ignores emergency stop. Use to jog off a tripped limit — not for normal
-          moves.
+          Ignores emergency stop, and still needs Enable motion. Use to jog off
+          a tripped limit — not for normal moves.
         </p>
         <AxisRows
           defs={FORCED}
@@ -485,7 +570,7 @@ export default function App() {
         <h2>Repeat</h2>
         <p className="hint">
           Applies to the single-command buttons above (1–100), not the string,
-          spindle, or emergency-stop trigger.
+          motion, spindle, or emergency-stop trigger.
         </p>
         <label className="repeat">
           <span>Times</span>

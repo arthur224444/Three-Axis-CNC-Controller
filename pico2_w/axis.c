@@ -1,43 +1,78 @@
-#include <stdio.h>
 #include "axis.h"
 #include "pico/stdlib.h"
 #include "pin.h"
 #include "emergency_stop.h"
 
-// What is this file going to do?:
-// - Monitor for the limit switches being reached (both of them)
-// - Control the pulse, dir and enabel pins based on an input to move the motor by a step
-// - Return the actual_position of the axis after hte move has been done 
-//    - This needs to take into account hitting the limit switches (that sets it and probably raises a warning)
-//    - And this also needs to count motor steps that it's asking the motor to make
+// Enable is active-low: 0 powers the driver, 1 turns the coils off.
+// Motion stays in whichever state the last M/m command set. Steps only pulse.
 
 int ENA_SETTLE_TIME_MS = 250;
 int PUL_TIME_MS = 1;
-int DIR_TIME_MS  = 5;
+int DIR_TIME_MS = 5;
 
-void initialise_axis_pins(int stepper_pul_pin, int stepper_dir_pin, int stepper_ena_pin) {
-    initialise_output_pin(stepper_pul_pin);
-    initialise_output_pin(stepper_dir_pin);
-    initialise_output_pin(stepper_ena_pin);
+static const AxisInfo all_axes[] = {
+    {.ena_pin = 9, .dir_pin = 8, .pul_pin = 7, .axis_label = 'X'},
+    {.ena_pin = 12, .dir_pin = 11, .pul_pin = 10, .axis_label = 'Y'},
+    {.ena_pin = 15, .dir_pin = 14, .pul_pin = 13, .axis_label = 'Z'},
+};
+
+static const int AXIS_COUNT = 3;
+static int outputs_ready = 0;
+static int motion_enabled = 0;
+
+static void configure_axis_outputs(AxisInfo axis_info) {
+    initialise_output_pin_level(axis_info.pul_pin, 0);
+    initialise_output_pin_level(axis_info.dir_pin, 0);
+    initialise_output_pin_level(axis_info.ena_pin, 1);
 }
 
+void initialise_motion_outputs(void) {
+    if (outputs_ready == 1) {
+        return;
+    }
+
+    for (int i = 0; i < AXIS_COUNT; i++) {
+        configure_axis_outputs(all_axes[i]);
+    }
+    outputs_ready = 1;
+    motion_enabled = 0;
+}
+
+AxisInfo axis_info_for(char label) {
+    for (int i = 0; i < AXIS_COUNT; i++) {
+        if (all_axes[i].axis_label == label) {
+            return all_axes[i];
+        }
+    }
+
+    AxisInfo missing = {.ena_pin = -1, .dir_pin = -1, .pul_pin = -1, .axis_label = '?'};
+    return missing;
+}
+
+void set_motion_enabled(int enabled) {
+    initialise_motion_outputs();
+
+    int on = (enabled == 1) ? 1 : 0;
+    int level = (on == 1) ? 0 : 1;
+    for (int i = 0; i < AXIS_COUNT; i++) {
+        set_pin(all_axes[i].ena_pin, level);
+    }
+    motion_enabled = on;
+
+    if (on == 1) {
+        sleep_ms(ENA_SETTLE_TIME_MS);
+    }
+}
 
 StepReturnData step(AxisInfo axis_info, int pins_initialised, int position, int direction, int force_step) {
     int success = 0;
 
-    // Initialise the pins if they're not already initialised
-    if (pins_initialised == 0) {
-        initialise_axis_pins(axis_info.pul_pin, axis_info.dir_pin, axis_info.ena_pin);
-        pins_initialised = 1;
-    }
+    initialise_motion_outputs();
+    pins_initialised = 1;
 
-    if (check_emergency_stop() == 0 || force_step == 1) {
+    if (motion_enabled == 1 && axis_info.pul_pin >= 0 &&
+        (check_emergency_stop() == 0 || force_step == 1)) {
 
-        // Enable the motor
-        set_pin(axis_info.ena_pin, 0);
-        sleep_ms(ENA_SETTLE_TIME_MS);
-
-        // Set direction
         if (direction == 1) {
             set_pin(axis_info.dir_pin, 1);
         }
@@ -46,25 +81,21 @@ StepReturnData step(AxisInfo axis_info, int pins_initialised, int position, int 
         }
         sleep_ms(DIR_TIME_MS);
 
-        // Step the motor
-        if (check_emergency_stop() == 0 || force_step == 1) {  // Check for emergency stop in case it's been triggered since the last check
+        if (check_emergency_stop() == 0 || force_step == 1) {
             set_pin(axis_info.pul_pin, 1);
             sleep_ms(PUL_TIME_MS);
             set_pin(axis_info.pul_pin, 0);
 
-            // Update position 
-            if (direction == 1) {position++;}
-            else {position--;}
+            if (direction == 1) {
+                position++;
+            }
+            else {
+                position--;
+            }
+            success = 1;
         }
-
-        // Disable the motor
-        set_pin(axis_info.ena_pin, 1);
-        sleep_ms(ENA_SETTLE_TIME_MS);
-
-        success = 1;
     }
 
-    // Assemble return data
     StepReturnData data;
     data.pins_initialised = pins_initialised;
     data.position = position;
@@ -72,4 +103,3 @@ StepReturnData step(AxisInfo axis_info, int pins_initialised, int position, int 
 
     return data;
 }
-

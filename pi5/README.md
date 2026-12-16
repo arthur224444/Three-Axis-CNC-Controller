@@ -179,8 +179,9 @@ Endpoints are sync `def` functions so FastAPI runs them in the threadpool.
 
 A second request **queues** until the in-flight sequence finishes, up to
 `CNC_LOCK_WAIT_SECONDS`. If it still cannot obtain the lock it returns **409**
-(`error: "busy"`). Raise `CNC_LOCK_WAIT_SECONDS` if you send long batches
-(each step is ~0.5s on the firmware, so 10 commands ≈ 5s).
+(`error: "busy"`). Raise `CNC_LOCK_WAIT_SECONDS` if you send long batches.
+Once motion is enabled, a step is a few milliseconds. Enabling motion waits
+250 ms while the drivers settle.
 
 ## HTTP status mapping
 
@@ -219,6 +220,8 @@ frames, padding the last frame with `n`.
 | POST | `/axis/z/backward` | `z` | −1 step Z (blocked by emergency stop) |
 | POST | `/axis/z/forward/forced` | `C` | +1 step Z even during emergency stop |
 | POST | `/axis/z/backward/forced` | `c` | −1 step Z even during emergency stop |
+| POST | `/motion/enable` | `M` | Enable all stepper drivers and leave them on |
+| POST | `/motion/disable` | `m` | Disable all stepper drivers |
 | POST | `/spindle/on` | `S` | Spindle on (ignored if emergency stop is active) |
 | POST | `/spindle/off` | `s` | Spindle off |
 | POST | `/emergency-stop` | `E` | Latch emergency stop (spindle off; normal jogs refused until reset) |
@@ -299,8 +302,10 @@ curl -s -X POST http://192.168.1.50:8000/axis/x/forward/forced \
   succeeded, `'0'` if any step failed or an unrecognised character was seen.
 - Unrecognised characters also switch the spindle off. This API rejects them
   with 422 so they never reach the wire.
-- A motor step sleeps ~500ms on the Pico (`ENA_SETTLE_TIME_MS` twice plus
-  direction/pulse), so a full frame can take ~5 seconds. The read timeout is
+- `M` turns all three stepper-driver enable pins on and waits 250 ms.
+  `m` turns them off. A step does not change enable: it sets direction
+  (5 ms) and pulses step for 1 ms, and the firmware refuses the pulse
+  while motion is off. The read timeout is
   `10 * CNC_MESSAGE_TIMEOUT_PER_COMMAND` seconds per frame.
 
 ## Tests

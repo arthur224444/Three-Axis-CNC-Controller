@@ -193,6 +193,30 @@ def axis_z_backward_forced(
 
 
 @machine_router.post(
+    "/motion/enable",
+    response_model=CommandResponse,
+    summary="Enable all stepper drivers (protocol M)",
+)
+def motion_enable(
+    controller: Annotated[CncController, Depends(get_controller)],
+    body: CommandRequest | None = None,
+) -> CommandResponse:
+    return _send_repeated(controller, "M", body)
+
+
+@machine_router.post(
+    "/motion/disable",
+    response_model=CommandResponse,
+    summary="Disable all stepper drivers (protocol m)",
+)
+def motion_disable(
+    controller: Annotated[CncController, Depends(get_controller)],
+    body: CommandRequest | None = None,
+) -> CommandResponse:
+    return _send_repeated(controller, "m", body)
+
+
+@machine_router.post(
     "/spindle/on",
     response_model=CommandResponse,
     summary="Spindle on (protocol S)",

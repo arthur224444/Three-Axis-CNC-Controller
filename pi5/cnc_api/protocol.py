@@ -13,7 +13,7 @@ MESSAGE_PADDING = "n"
 
 # Characters the firmware recognises. Anything else is rejected by the API
 # before it reaches the serial port (unrecognised chars also drop the spindle).
-VALID_CHARACTERS = frozenset("XxYyZzAaBbCcSsERn")
+VALID_CHARACTERS = frozenset("XxYyZzAaBbCcMmSsERn")
 
 
 @dataclass(frozen=True)
@@ -96,6 +96,18 @@ COMMAND_SPECS: tuple[CommandSpec, ...] = (
         "/axis/z/backward/forced",
         "Z axis -1 forced step",
         "Forced: -1 step on Z even while emergency stop is active (jog off a tripped limit).",
+    ),
+    CommandSpec(
+        "M",
+        "/motion/enable",
+        "Enable motion",
+        "Turn on all stepper drivers and leave them on until disable motion.",
+    ),
+    CommandSpec(
+        "m",
+        "/motion/disable",
+        "Disable motion",
+        "Turn off all stepper drivers. Steps are refused until enable motion.",
     ),
     CommandSpec(
         "S",

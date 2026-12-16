@@ -8,6 +8,7 @@
 #include "pico/stdio_usb.h"
 #include "pico/multicore.h"
 
+#include "axis.h"
 #include "x_axis.h"
 #include "y_axis.h"
 #include "z_axis.h"
@@ -21,6 +22,7 @@ uint8_t sequence[SEQUENCE_LENGTH];  // A little box in memory for holding 10 byt
 
 
 int main() {
+    initialise_motion_outputs();
     stdio_init_all();
     while (!stdio_usb_connected()) {
         sleep_ms(10);
@@ -97,6 +99,19 @@ int main() {
             else if (current_step == 'c') {
                 step_success = step_z(-1, 1);
             
+            }
+
+            // Hold all stepper drivers on (M) or turn them off (m).
+            // Steps do not change this. M waits for the drivers to settle.
+            else if (current_step == 'M') {
+                set_motion_enabled(1);
+                step_success = 1;
+
+            }
+            else if (current_step == 'm') {
+                set_motion_enabled(0);
+                step_success = 1;
+
             }
 
             // Handle padding characters
