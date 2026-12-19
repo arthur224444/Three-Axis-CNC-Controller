@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import {
   fetchHealth,
+  fetchUartLogs,
   postBatchCommands,
   postSingleCommand,
   postUartLogStart,
   type CommandResult,
   type HealthStatus,
+  type UartLogReadResult,
 } from "./api";
 import {
   ESTOP_RESET,
@@ -218,6 +220,9 @@ export default function App() {
   const [manualNotice, setManualNotice] = useState<string | null>(null);
   const [motionEnabled, setMotionEnabled] = useState(false);
   const [motionWarn, setMotionWarn] = useState<string | null>(null);
+  const [uartLogMinutes, setUartLogMinutes] = useState(10);
+  const [uartLogs, setUartLogs] = useState<UartLogReadResult | null>(null);
+  const [uartLogBusy, setUartLogBusy] = useState(false);
 
   const refreshHealth = useCallback(async () => {
     try {
@@ -411,6 +416,48 @@ export default function App() {
     void runCommand((passphrase) => postUartLogStart(passphrase));
   }
 
+  async function handleUartLogRead() {
+    const passphrase = loadPassphrase();
+    if (passphrase === null) {
+      setUnlocked(false);
+      setGateError("Passphrase is missing. Enter it again.");
+      return;
+    }
+    setUartLogBusy(true);
+    try {
+      const next = await fetchUartLogs(passphrase, uartLogMinutes);
+      if (next.unauthorized) {
+        lockoutFrom401({
+          httpStatus: next.httpStatus,
+          success: false,
+          message: next.message,
+          frames_sent: [],
+          commands_executed: null,
+          failing_frame_index: null,
+          error: "unauthorized",
+          unauthorized: true,
+        });
+        return;
+      }
+      setUartLogs(next);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Request failed";
+      setUartLogs({
+        httpStatus: 0,
+        success: false,
+        minutes: uartLogMinutes,
+        line_count: 0,
+        truncated: false,
+        path: "",
+        lines: [],
+        message,
+        unauthorized: false,
+      });
+    } finally {
+      setUartLogBusy(false);
+    }
+  }
+
   function handleForget() {
     clearPassphrase();
     setUnlocked(false);
@@ -576,6 +623,43 @@ export default function App() {
         >
           Start UART logger
         </button>
+        <label className="repeat uart-log-minutes">
+          <span>Last minutes</span>
+          <input
+            type="number"
+            min={1}
+            max={1440}
+            inputMode="numeric"
+            disabled={uartLogBusy}
+            value={uartLogMinutes}
+            onChange={(event) => {
+              const parsed = Number.parseInt(event.target.value, 10);
+              if (!Number.isFinite(parsed)) {
+                setUartLogMinutes(10);
+                return;
+              }
+              setUartLogMinutes(Math.min(1440, Math.max(1, parsed)));
+            }}
+          />
+        </label>
+        <button
+          type="button"
+          className="btn btn-uart-log"
+          disabled={uartLogBusy}
+          onClick={() => {
+            void handleUartLogRead();
+          }}
+        >
+          Read UART logs
+        </button>
+        {uartLogs !== null ? (
+          <div className="uart-log-view" aria-live="polite">
+            <p>{uartLogs.message}</p>
+            {uartLogs.lines.length > 0 ? (
+              <pre>{uartLogs.lines.join("\n")}</pre>
+            ) : null}
+          </div>
+        ) : null}
       </section>
 
       <section className="panel">

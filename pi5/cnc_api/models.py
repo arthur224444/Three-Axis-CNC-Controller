@@ -75,6 +75,16 @@ class UartLogStartResponse(BaseModel):
     message: str
 
 
+class UartLogReadResponse(BaseModel):
+    success: bool
+    minutes: int
+    line_count: int
+    truncated: bool
+    path: str
+    lines: list[str]
+    message: str
+
+
 class CommandInfo(BaseModel):
     character: str
     path: str

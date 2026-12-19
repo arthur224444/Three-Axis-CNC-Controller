@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 
 from cnc_api.auth import get_settings, require_passphrase
 from cnc_api.controller import CncController
@@ -16,9 +16,11 @@ from cnc_api.models import (
     CommandResponse,
     CommandsCatalogResponse,
     HealthResponse,
+    UartLogReadResponse,
     UartLogStartResponse,
 )
 from cnc_api.protocol import COMMAND_SPECS, MESSAGE_LENGTH, MESSAGE_PADDING, VALID_CHARACTERS
+from cnc_api.uart_log_reader import read_recent_uart_logs
 from cnc_api.uart_service import start_uart_log_service
 
 
@@ -286,6 +288,19 @@ def noop(
 def uart_log_start(request: Request) -> UartLogStartResponse:
     settings = get_settings(request)
     return start_uart_log_service(settings.uart_log_service)
+
+
+@machine_router.get(
+    "/uart-log",
+    response_model=UartLogReadResponse,
+    summary="Read UART debug log lines from the last X minutes",
+)
+def uart_log_read(
+    request: Request,
+    minutes: Annotated[int, Query(ge=1, le=1440)] = 10,
+) -> UartLogReadResponse:
+    settings = get_settings(request)
+    return read_recent_uart_logs(settings.uart_log_path, minutes)
 
 
 @machine_router.post(

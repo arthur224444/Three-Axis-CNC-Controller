@@ -106,6 +106,10 @@ bodge ALL=(root) NOPASSWD: /bin/systemctl start cnc-uart-log.service
 
 If `systemctl` lives elsewhere, use the path from `which systemctl`.
 
+The **Read UART logs** button calls `GET /uart-log?minutes=X` (passphrase
+required) and shows lines from `pi5/logs/pico-uart.log` whose timestamps fall
+inside the last X minutes.
+
 ### Simulator (no Pico)
 
 Set `CNC_SIMULATOR=true` to replace the serial port with a fake that logs
@@ -213,6 +217,7 @@ All names are prefixed with `CNC_`.
 | `CNC_SIMULATOR` | `false` | `true` / `1` to use the fake serial backend |
 | `CNC_LOCK_WAIT_SECONDS` | `60` | How long a request waits for the serial lock before `409` |
 | `CNC_UART_LOG_SERVICE` | `cnc-uart-log.service` | systemd unit started by `POST /uart-log/start` |
+| `CNC_UART_LOG_PATH` | `pi5/logs/pico-uart.log` | File read by `GET /uart-log` |
 
 Copy `.env.example` to `.env`. `.env` is gitignored; never commit a passphrase.
 
@@ -291,6 +296,7 @@ frames, padding the last frame with `n`.
 | POST | `/noop` | `n` | No-op / padding |
 | POST | `/commands` | *(batch)* | Arbitrary string of the characters above |
 | POST | `/uart-log/start` | — | Start the Pi 5 UART debug logger service |
+| GET | `/uart-log?minutes=X` | — | Read UART debug lines from the last X minutes |
 | GET | `/health` | — | Whether the serial port is open (no auth) |
 | GET | `/commands` | — | Alphabet and path catalog (no auth) |
 

@@ -6,6 +6,18 @@ export type HealthStatus = {
   message: string;
 };
 
+export type UartLogReadResult = {
+  httpStatus: number;
+  success: boolean;
+  minutes: number;
+  line_count: number;
+  truncated: boolean;
+  path: string;
+  lines: string[];
+  message: string;
+  unauthorized: boolean;
+};
+
 export type CommandResult = {
   httpStatus: number;
   success: boolean;
@@ -104,6 +116,35 @@ export async function postSingleCommand(
   });
   const body = await readBody(response);
   return resultFromBody(response.status, body, response.statusText);
+}
+
+export async function fetchUartLogs(
+  passphrase: string,
+  minutes: number,
+): Promise<UartLogReadResult> {
+  const response = await fetch(`/uart-log?minutes=${encodeURIComponent(String(minutes))}`, {
+    method: "GET",
+    headers: passphraseHeaders(passphrase, false),
+  });
+  const body = await readBody(response);
+  const record =
+    body !== null && typeof body === "object"
+      ? (body as Record<string, unknown>)
+      : {};
+  const lines = Array.isArray(record.lines)
+    ? record.lines.filter((item): item is string => typeof item === "string")
+    : [];
+  return {
+    httpStatus: response.status,
+    success: record.success === true,
+    minutes: typeof record.minutes === "number" ? record.minutes : minutes,
+    line_count: typeof record.line_count === "number" ? record.line_count : lines.length,
+    truncated: record.truncated === true,
+    path: typeof record.path === "string" ? record.path : "",
+    lines,
+    message: messageFromBody(body, response.statusText),
+    unauthorized: response.status === 401,
+  };
 }
 
 export async function postUartLogStart(passphrase: string): Promise<CommandResult> {

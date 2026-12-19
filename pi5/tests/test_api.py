@@ -227,6 +227,34 @@ def test_serial_unavailable_returns_503(
     assert response.json()["error"] == "serial_unavailable"
 
 
+def test_uart_log_read_requires_auth(client: TestClient) -> None:
+    response = client.get("/uart-log?minutes=5")
+    assert response.status_code == 401
+    assert response.json()["error"] == "unauthorized"
+
+
+def test_uart_log_read_returns_recent_lines(
+    client: TestClient,
+    auth_headers: dict[str, str],
+    tmp_path,
+) -> None:
+    from datetime import datetime, timedelta, timezone
+
+    log_path = tmp_path / "pico-uart.log"
+    now = datetime.now(timezone.utc)
+    old = (now - timedelta(minutes=30)).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+    recent = (now - timedelta(minutes=2)).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+    log_path.write_text(f"{old} old\n{recent} recent\n", encoding="utf-8")
+    client.app.state.settings.uart_log_path = log_path
+
+    response = client.get("/uart-log?minutes=10", headers=auth_headers)
+    assert response.status_code == 200
+    body = response.json()
+    assert body["success"] is True
+    assert body["minutes"] == 10
+    assert body["lines"] == [f"{recent} recent"]
+
+
 def test_uart_log_start_requires_auth(client: TestClient) -> None:
     response = client.post("/uart-log/start")
     assert response.status_code == 401

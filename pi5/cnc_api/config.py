@@ -8,6 +8,7 @@ from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _PI5_DIR = Path(__file__).resolve().parent.parent
+_DEFAULT_UART_LOG_PATH = _PI5_DIR / "logs" / "pico-uart.log"
 
 
 class Settings(BaseSettings):
@@ -34,6 +35,7 @@ class Settings(BaseSettings):
     simulator: bool = False
     lock_wait_seconds: float = Field(default=60.0, ge=0.0)
     uart_log_service: str = "cnc-uart-log.service"
+    uart_log_path: Path = _DEFAULT_UART_LOG_PATH
 
     @property
     def frame_timeout_seconds(self) -> float:
