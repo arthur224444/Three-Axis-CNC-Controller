@@ -1,0 +1,36 @@
+# Start the Pico UART debug logger on boot. Edit User, Group,
+# WorkingDirectory, and ExecStart before copying this file to the Pi:
+#
+#   sudo cp cnc-uart-log.service /etc/systemd/system/cnc-uart-log.service
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now cnc-uart-log.service
+#   systemctl status cnc-uart-log.service
+#
+# Logs: journalctl -u cnc-uart-log.service -e
+# Pico debug text is appended to pi5/logs/pico-uart.log
+#
+# Replace the user with the output of `whoami`. Replace the path with the
+# output of `pwd` run inside the pi5/ directory. Keep the quotes on ExecStart.
+#
+# Enable the Pi 5 GPIO UART first:
+#   add dtparam=uart0=on to /boot/firmware/config.txt
+#   reboot
+# The device is /dev/ttyAMA0. Do not use /dev/serial0 on a Pi 5.
+
+[Unit]
+Description=Three Axis CNC Pico UART debug logger
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=bodge
+Group=bodge
+SupplementaryGroups=dialout
+WorkingDirectory=/home/bodge/Documents/Three-Axis-CNC-Controller/pi5
+ExecStart="/home/bodge/Documents/Three-Axis-CNC-Controller/pi5/venv/bin/python" uart_log.py
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

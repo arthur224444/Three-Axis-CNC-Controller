@@ -15,6 +15,7 @@
 #include "emergency_stop.h"
 #include "limit_switches.h"
 #include "spindle.h"
+#include "debug_uart.h"
 
 
 #define SEQUENCE_LENGTH 10
@@ -23,10 +24,13 @@ uint8_t sequence[SEQUENCE_LENGTH];  // A little box in memory for holding 10 byt
 
 int main() {
     initialise_motion_outputs();
+    debug_uart_init();
+    debug_printf("boot: UART debug ready on GP16/GP17");
     stdio_init_all();
     while (!stdio_usb_connected()) {
         sleep_ms(10);
     }
+    debug_printf("boot: USB command channel connected");
 
     multicore_launch_core1(monitor_limit_switches);
 
@@ -36,6 +40,13 @@ int main() {
 
         for (int i = 0; i < SEQUENCE_LENGTH; i++) {
             sequence[i] = (uint8_t)getchar();
+        }
+
+        {
+            char frame_text[SEQUENCE_LENGTH + 1];
+            memcpy(frame_text, sequence, SEQUENCE_LENGTH);
+            frame_text[SEQUENCE_LENGTH] = '\0';
+            debug_printf("frame: %s", frame_text);
         }
 
         char success = '1';
@@ -49,6 +60,7 @@ int main() {
             }
 
             current_step = sequence[i];
+            step_success = 1;
 
             if (current_step == 'X') {
                 step_success = step_x(1, 0);
@@ -106,11 +118,13 @@ int main() {
             else if (current_step == 'M') {
                 set_motion_enabled(1);
                 step_success = 1;
+                debug_printf("motion: enabled");
 
             }
             else if (current_step == 'm') {
                 set_motion_enabled(0);
                 step_success = 1;
+                debug_printf("motion: disabled");
 
             }
 
@@ -123,11 +137,16 @@ int main() {
             else if (current_step == 'S') {
                 if (check_emergency_stop() == 0) {
                     spindle_on_off(1);
+                    debug_printf("spindle: on");
+                }
+                else {
+                    debug_printf("spindle: on ignored, emergency stop active");
                 }
 
             }
             else if (current_step == 's') {
                 spindle_on_off(0);
+                debug_printf("spindle: off");
 
             }
 
@@ -147,13 +166,22 @@ int main() {
                 spindle_on_off(0);
 
                 success = '0';
+                step_success = 0;
             }
+
+            debug_printf(
+                "cmd: '%c' ok=%d estop=%d",
+                current_step,
+                step_success,
+                check_emergency_stop()
+            );
 
             if (step_success == 0) {
                 success = '0';
             }
         }
 
+        debug_printf("reply: %c", success);
         putchar(success);
         fflush(stdout);
 

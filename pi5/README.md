@@ -45,6 +45,50 @@ The Pico resets when the serial port is opened. The API opens the port **once**
 at process start, waits `CNC_SERIAL_OPEN_DELAY_SECONDS` (default 2s), and keeps
 it open for the process lifetime.
 
+### Pico UART debug logs
+
+USB CDC stays the CNC command channel. Debug text from the Pico 2 W is sent on
+a separate UART so it cannot mix with the 10-byte / 1-byte protocol.
+
+Wiring already used by this project:
+
+- Pico 2 W GP16 TX, physical pin 21, to Pi 5 GPIO15 RXD, physical pin 10
+- Pico 2 W GP17 RX, physical pin 22, to Pi 5 GPIO14 TXD, physical pin 8
+- Common GND
+
+On the Pi 5, GPIO UART is off by default. Add this line to
+`/boot/firmware/config.txt` and reboot:
+
+```
+dtparam=uart0=on
+```
+
+Leave the serial console off. After reboot the port is `/dev/ttyAMA0`. Do not
+use `/dev/serial0`; on a Pi 5 that name points at the debug connector.
+
+The firmware writes UART0 at 115200 baud on GP16/GP17. Use `debug_printf()` in
+the Pico code for extra messages. Do not use `printf()` for logs: USB stdio is
+the command channel.
+
+Read the UART and append timestamped lines to `pi5/logs/pico-uart.log`:
+
+```bash
+cd pi5
+source activate_venv.sh
+python uart_log.py
+```
+
+`pi5/cnc-uart-log.service` can start that logger on boot. Edit `User`, `Group`,
+`WorkingDirectory`, and `ExecStart` the same way as `cnc-api.service`, then:
+
+```bash
+sudo cp cnc-uart-log.service /etc/systemd/system/cnc-uart-log.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now cnc-uart-log.service
+```
+
+The logger user must be in the `dialout` group.
+
 ### Simulator (no Pico)
 
 Set `CNC_SIMULATOR=true` to replace the serial port with a fake that logs

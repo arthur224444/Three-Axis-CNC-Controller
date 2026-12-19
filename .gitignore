@@ -1,5 +1,6 @@
 pi5/venv/
 pi5/.env
+pi5/logs/
 .env
 __pycache__/
 *.py[cod]

@@ -45,6 +45,7 @@ add_executable(pico2_w
                spindle.c
                emergency_stop.c
                limit_switches.c
+               debug_uart.c
 )
 
 pico_set_program_name(pico2_w "pico2_w")
@@ -58,7 +59,8 @@ pico_enable_stdio_usb(pico2_w 1)
 target_link_libraries(pico2_w
         pico_stdlib
         pico_multicore
-        hardware_spi)
+        hardware_spi
+        hardware_uart)
 
 # Add the standard include files to the build
 target_include_directories(pico2_w PRIVATE
