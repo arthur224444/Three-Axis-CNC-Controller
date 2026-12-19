@@ -22,6 +22,7 @@ export default defineConfig({
       "/emergency-stop": apiProxy,
       "/motion": apiProxy,
       "/noop": apiProxy,
+      "/uart-log": apiProxy,
       "/docs": apiProxy,
       "/redoc": apiProxy,
       "/openapi.json": apiProxy,

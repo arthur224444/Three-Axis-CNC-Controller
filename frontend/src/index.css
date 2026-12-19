@@ -249,7 +249,8 @@ h2 {
   letter-spacing: 0.01em;
 }
 
-.btn-noop {
+.btn-noop,
+.btn-uart-log {
   width: 100%;
 }
 

@@ -227,6 +227,57 @@ def test_serial_unavailable_returns_503(
     assert response.json()["error"] == "serial_unavailable"
 
 
+def test_uart_log_start_requires_auth(client: TestClient) -> None:
+    response = client.post("/uart-log/start")
+    assert response.status_code == 401
+    assert response.json()["error"] == "unauthorized"
+
+
+def test_uart_log_start_reports_service_result(
+    client: TestClient,
+    auth_headers: dict[str, str],
+    monkeypatch,
+) -> None:
+    from cnc_api.models import UartLogStartResponse
+
+    def fake_start(service: str) -> UartLogStartResponse:
+        assert service == "cnc-uart-log.service"
+        return UartLogStartResponse(
+            success=True,
+            running=True,
+            already_running=False,
+            service=service,
+            message="Started cnc-uart-log.service.",
+        )
+
+    monkeypatch.setattr("cnc_api.routes.start_uart_log_service", fake_start)
+    response = client.post("/uart-log/start", headers=auth_headers)
+    assert response.status_code == 200
+    body = response.json()
+    assert body["success"] is True
+    assert body["running"] is True
+    assert body["already_running"] is False
+    assert body["service"] == "cnc-uart-log.service"
+
+
+def test_uart_log_start_failure_returns_503(
+    client: TestClient,
+    auth_headers: dict[str, str],
+    monkeypatch,
+) -> None:
+    from cnc_api.exceptions import UartLogServiceError
+
+    def fake_start(_service: str) -> None:
+        raise UartLogServiceError("Could not start cnc-uart-log.service")
+
+    monkeypatch.setattr("cnc_api.routes.start_uart_log_service", fake_start)
+    response = client.post("/uart-log/start", headers=auth_headers)
+    assert response.status_code == 503
+    body = response.json()
+    assert body["success"] is False
+    assert body["error"] == "uart_log_unavailable"
+
+
 def test_forced_and_spindle_paths_map_to_protocol_characters(
     client: TestClient, auth_headers: dict[str, str]
 ) -> None:

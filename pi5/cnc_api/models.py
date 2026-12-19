@@ -67,6 +67,14 @@ class HealthResponse(BaseModel):
     message: str
 
 
+class UartLogStartResponse(BaseModel):
+    success: bool
+    running: bool
+    already_running: bool
+    service: str
+    message: str
+
+
 class CommandInfo(BaseModel):
     character: str
     path: str

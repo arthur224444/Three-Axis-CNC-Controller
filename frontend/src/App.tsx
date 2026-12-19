@@ -3,6 +3,7 @@ import {
   fetchHealth,
   postBatchCommands,
   postSingleCommand,
+  postUartLogStart,
   type CommandResult,
   type HealthStatus,
 } from "./api";
@@ -405,6 +406,11 @@ export default function App() {
     );
   }
 
+  function handleUartLogStart() {
+    setManualNotice(null);
+    void runCommand((passphrase) => postUartLogStart(passphrase));
+  }
+
   function handleForget() {
     clearPassphrase();
     setUnlocked(false);
@@ -554,6 +560,22 @@ export default function App() {
             onSend={handleSingle}
           />
         </div>
+      </section>
+
+      <section className="panel">
+        <h2>UART debug log</h2>
+        <p className="hint">
+          Starts the Pi 5 UART logger service. Pico debug lines then append to{" "}
+          <code>pi5/logs/pico-uart.log</code>. This does not move the machine.
+        </p>
+        <button
+          type="button"
+          className="btn btn-uart-log"
+          disabled={busy}
+          onClick={handleUartLogStart}
+        >
+          Start UART logger
+        </button>
       </section>
 
       <section className="panel">

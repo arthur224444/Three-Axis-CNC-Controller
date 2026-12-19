@@ -65,3 +65,8 @@ class PayloadTooLongError(ApiError):
 class RepeatLimitError(ApiError):
     status_code = 422
     error = "repeat_limit"
+
+
+class UartLogServiceError(ApiError):
+    status_code = 503
+    error = "uart_log_unavailable"

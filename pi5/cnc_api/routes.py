@@ -6,7 +6,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request
 
-from cnc_api.auth import require_passphrase
+from cnc_api.auth import get_settings, require_passphrase
 from cnc_api.controller import CncController
 from cnc_api.exceptions import RepeatLimitError
 from cnc_api.models import (
@@ -16,8 +16,10 @@ from cnc_api.models import (
     CommandResponse,
     CommandsCatalogResponse,
     HealthResponse,
+    UartLogStartResponse,
 )
 from cnc_api.protocol import COMMAND_SPECS, MESSAGE_LENGTH, MESSAGE_PADDING, VALID_CHARACTERS
+from cnc_api.uart_service import start_uart_log_service
 
 
 def get_controller(request: Request) -> CncController:
@@ -274,6 +276,16 @@ def noop(
     body: CommandRequest | None = None,
 ) -> CommandResponse:
     return _send_repeated(controller, "n", body)
+
+
+@machine_router.post(
+    "/uart-log/start",
+    response_model=UartLogStartResponse,
+    summary="Start the Pi 5 UART debug logger service",
+)
+def uart_log_start(request: Request) -> UartLogStartResponse:
+    settings = get_settings(request)
+    return start_uart_log_service(settings.uart_log_service)
 
 
 @machine_router.post(

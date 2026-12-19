@@ -106,6 +106,15 @@ export async function postSingleCommand(
   return resultFromBody(response.status, body, response.statusText);
 }
 
+export async function postUartLogStart(passphrase: string): Promise<CommandResult> {
+  const response = await fetch("/uart-log/start", {
+    method: "POST",
+    headers: passphraseHeaders(passphrase, false),
+  });
+  const body = await readBody(response);
+  return resultFromBody(response.status, body, response.statusText);
+}
+
 export async function postBatchCommands(
   commands: string,
   passphrase: string,

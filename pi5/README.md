@@ -89,6 +89,23 @@ sudo systemctl enable --now cnc-uart-log.service
 
 The logger user must be in the `dialout` group.
 
+The control UI **Start UART logger** button calls `POST /uart-log/start`
+(passphrase required). The API runs `systemctl start cnc-uart-log.service`.
+Because `cnc-api.service` runs as a normal user, allow that user to start the
+logger without a password prompt:
+
+```bash
+sudo visudo -f /etc/sudoers.d/cnc-uart-log
+```
+
+Add one line, replacing `bodge` with the API user:
+
+```
+bodge ALL=(root) NOPASSWD: /bin/systemctl start cnc-uart-log.service
+```
+
+If `systemctl` lives elsewhere, use the path from `which systemctl`.
+
 ### Simulator (no Pico)
 
 Set `CNC_SIMULATOR=true` to replace the serial port with a fake that logs
@@ -195,6 +212,7 @@ All names are prefixed with `CNC_`.
 | `CNC_MAX_REPEAT` | `100` | Max `repeat` on single-command endpoints |
 | `CNC_SIMULATOR` | `false` | `true` / `1` to use the fake serial backend |
 | `CNC_LOCK_WAIT_SECONDS` | `60` | How long a request waits for the serial lock before `409` |
+| `CNC_UART_LOG_SERVICE` | `cnc-uart-log.service` | systemd unit started by `POST /uart-log/start` |
 
 Copy `.env.example` to `.env`. `.env` is gitignored; never commit a passphrase.
 
@@ -272,6 +290,7 @@ frames, padding the last frame with `n`.
 | POST | `/emergency-stop/reset` | `R` | Clear the emergency-stop latch |
 | POST | `/noop` | `n` | No-op / padding |
 | POST | `/commands` | *(batch)* | Arbitrary string of the characters above |
+| POST | `/uart-log/start` | — | Start the Pi 5 UART debug logger service |
 | GET | `/health` | — | Whether the serial port is open (no auth) |
 | GET | `/commands` | — | Alphabet and path catalog (no auth) |
 

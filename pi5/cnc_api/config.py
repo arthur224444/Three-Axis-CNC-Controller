@@ -33,6 +33,7 @@ class Settings(BaseSettings):
     max_repeat: int = Field(default=100, ge=1)
     simulator: bool = False
     lock_wait_seconds: float = Field(default=60.0, ge=0.0)
+    uart_log_service: str = "cnc-uart-log.service"
 
     @property
     def frame_timeout_seconds(self) -> float:
