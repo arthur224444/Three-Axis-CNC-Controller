@@ -7,7 +7,8 @@ from pathlib import Path
 
 from cnc_api.models import UartLogReadResponse
 
-MAX_RETURNED_LINES = 2000
+DEFAULT_RETURNED_LINES = 2000
+MAX_RETURNED_LINES = 100_000
 
 
 def _parse_line_timestamp(line: str) -> datetime | None:
@@ -27,6 +28,7 @@ def read_recent_uart_logs(
     log_path: Path,
     minutes: int,
     *,
+    limit: int = DEFAULT_RETURNED_LINES,
     now: datetime | None = None,
 ) -> UartLogReadResponse:
     current = now if now is not None else datetime.now(timezone.utc)
@@ -36,6 +38,7 @@ def read_recent_uart_logs(
         return UartLogReadResponse(
             success=True,
             minutes=minutes,
+            limit=limit,
             line_count=0,
             truncated=False,
             path=str(log_path),
@@ -51,8 +54,9 @@ def read_recent_uart_logs(
         if timestamp >= cutoff:
             matched.append(raw_line)
 
-    truncated = len(matched) > MAX_RETURNED_LINES
-    lines = matched[-MAX_RETURNED_LINES:]
+    unlimited = limit == 0
+    truncated = (not unlimited) and len(matched) > limit
+    lines = matched if unlimited or not truncated else matched[-limit:]
     if len(lines) == 0:
         message = f"No UART log lines in the last {minutes} minute(s)."
     elif truncated:
@@ -66,6 +70,7 @@ def read_recent_uart_logs(
     return UartLogReadResponse(
         success=True,
         minutes=minutes,
+        limit=limit,
         line_count=len(lines),
         truncated=truncated,
         path=str(log_path),

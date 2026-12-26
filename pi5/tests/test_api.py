@@ -252,7 +252,39 @@ def test_uart_log_read_returns_recent_lines(
     body = response.json()
     assert body["success"] is True
     assert body["minutes"] == 10
+    assert body["limit"] == 2000
     assert body["lines"] == [f"{recent} recent"]
+
+
+def test_uart_log_read_honours_limit_query(
+    client: TestClient,
+    auth_headers: dict[str, str],
+    tmp_path,
+) -> None:
+    from datetime import datetime, timedelta, timezone
+
+    log_path = tmp_path / "pico-uart.log"
+    now = datetime.now(timezone.utc)
+    lines = [
+        f"{(now - timedelta(minutes=3 - index)).strftime('%Y-%m-%dT%H:%M:%S.%fZ')} line {index}"
+        for index in range(3)
+    ]
+    log_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    client.app.state.settings.uart_log_path = log_path
+
+    limited = client.get("/uart-log?minutes=10&limit=1", headers=auth_headers)
+    assert limited.status_code == 200
+    limited_body = limited.json()
+    assert limited_body["limit"] == 1
+    assert limited_body["truncated"] is True
+    assert limited_body["lines"] == [lines[-1]]
+
+    unlimited = client.get("/uart-log?minutes=10&limit=0", headers=auth_headers)
+    assert unlimited.status_code == 200
+    unlimited_body = unlimited.json()
+    assert unlimited_body["limit"] == 0
+    assert unlimited_body["truncated"] is False
+    assert unlimited_body["lines"] == lines
 
 
 def test_uart_log_start_requires_auth(client: TestClient) -> None:

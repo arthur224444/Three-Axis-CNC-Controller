@@ -20,7 +20,11 @@ from cnc_api.models import (
     UartLogStartResponse,
 )
 from cnc_api.protocol import COMMAND_SPECS, MESSAGE_LENGTH, MESSAGE_PADDING, VALID_CHARACTERS
-from cnc_api.uart_log_reader import read_recent_uart_logs
+from cnc_api.uart_log_reader import (
+    DEFAULT_RETURNED_LINES,
+    MAX_RETURNED_LINES,
+    read_recent_uart_logs,
+)
 from cnc_api.uart_service import start_uart_log_service
 
 
@@ -298,9 +302,20 @@ def uart_log_start(request: Request) -> UartLogStartResponse:
 def uart_log_read(
     request: Request,
     minutes: Annotated[int, Query(ge=1, le=1440)] = 10,
+    limit: Annotated[
+        int,
+        Query(
+            ge=0,
+            le=MAX_RETURNED_LINES,
+            description=(
+                "Maximum newest lines to return. 0 returns every matching line "
+                f"in the time window. Default {DEFAULT_RETURNED_LINES}."
+            ),
+        ),
+    ] = DEFAULT_RETURNED_LINES,
 ) -> UartLogReadResponse:
     settings = get_settings(request)
-    return read_recent_uart_logs(settings.uart_log_path, minutes)
+    return read_recent_uart_logs(settings.uart_log_path, minutes, limit=limit)
 
 
 @machine_router.post(

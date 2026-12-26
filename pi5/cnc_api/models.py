@@ -78,6 +78,7 @@ class UartLogStartResponse(BaseModel):
 class UartLogReadResponse(BaseModel):
     success: bool
     minutes: int
+    limit: int
     line_count: int
     truncated: bool
     path: str

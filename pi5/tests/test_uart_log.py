@@ -66,3 +66,26 @@ def test_read_recent_uart_logs_missing_file(tmp_path: Path) -> None:
     assert result.success is True
     assert result.lines == []
     assert "No UART log file" in result.message
+
+
+def test_read_recent_uart_logs_honours_limit_and_all_lines(tmp_path: Path) -> None:
+    log_path = tmp_path / "pico-uart.log"
+    stamps = [
+        f"2026-12-19T20:{minute:02d}:00.000000Z line {minute}"
+        for minute in range(50, 56)
+    ]
+    log_path.write_text("\n".join(stamps) + "\n", encoding="utf-8")
+    now = datetime(2026, 12, 19, 21, 0, tzinfo=timezone.utc)
+
+    limited = read_recent_uart_logs(log_path, minutes=10, limit=2, now=now)
+    assert limited.lines == stamps[-2:]
+    assert limited.line_count == 2
+    assert limited.limit == 2
+    assert limited.truncated is True
+    assert "newest 2 of 6" in limited.message
+
+    unlimited = read_recent_uart_logs(log_path, minutes=10, limit=0, now=now)
+    assert unlimited.lines == stamps
+    assert unlimited.line_count == 6
+    assert unlimited.limit == 0
+    assert unlimited.truncated is False

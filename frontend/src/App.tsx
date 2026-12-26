@@ -32,6 +32,37 @@ import { clearPassphrase, loadPassphrase, savePassphrase } from "./passphrase";
 
 const HEALTH_POLL_MS = 4000;
 const MOTION_REQUIRED = "You need to press Enable motion first.";
+const UART_LOG_LINE_OPTIONS = [
+  { value: 2000, label: "2,000 lines" },
+  { value: 5000, label: "5,000 lines" },
+  { value: 10000, label: "10,000 lines" },
+  { value: 20000, label: "20,000 lines" },
+  { value: 50000, label: "50,000 lines" },
+  { value: 0, label: "All lines" },
+] as const;
+
+async function copyText(text: string): Promise<boolean> {
+  if (navigator.clipboard !== undefined && window.isSecureContext) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fall through to the textarea path used on plain HTTP LAN pages.
+    }
+  }
+  const textarea = document.createElement("textarea");
+  textarea.value = text;
+  textarea.setAttribute("readonly", "");
+  textarea.style.position = "fixed";
+  textarea.style.left = "-9999px";
+  document.body.appendChild(textarea);
+  textarea.select();
+  try {
+    return document.execCommand("copy");
+  } finally {
+    document.body.removeChild(textarea);
+  }
+}
 
 function healthClass(health: HealthStatus | null, unreachable: boolean): string {
   if (unreachable || health === null) {
@@ -221,8 +252,10 @@ export default function App() {
   const [motionEnabled, setMotionEnabled] = useState(false);
   const [motionWarn, setMotionWarn] = useState<string | null>(null);
   const [uartLogMinutes, setUartLogMinutes] = useState(10);
+  const [uartLogLimit, setUartLogLimit] = useState(2000);
   const [uartLogs, setUartLogs] = useState<UartLogReadResult | null>(null);
   const [uartLogBusy, setUartLogBusy] = useState(false);
+  const [uartLogCopyStatus, setUartLogCopyStatus] = useState<string | null>(null);
 
   const refreshHealth = useCallback(async () => {
     try {
@@ -424,8 +457,9 @@ export default function App() {
       return;
     }
     setUartLogBusy(true);
+    setUartLogCopyStatus(null);
     try {
-      const next = await fetchUartLogs(passphrase, uartLogMinutes);
+      const next = await fetchUartLogs(passphrase, uartLogMinutes, uartLogLimit);
       if (next.unauthorized) {
         lockoutFrom401({
           httpStatus: next.httpStatus,
@@ -446,6 +480,7 @@ export default function App() {
         httpStatus: 0,
         success: false,
         minutes: uartLogMinutes,
+        limit: uartLogLimit,
         line_count: 0,
         truncated: false,
         path: "",
@@ -456,6 +491,14 @@ export default function App() {
     } finally {
       setUartLogBusy(false);
     }
+  }
+
+  async function handleUartLogCopy() {
+    if (uartLogs === null || uartLogs.lines.length === 0) {
+      return;
+    }
+    const copied = await copyText(uartLogs.lines.join("\n"));
+    setUartLogCopyStatus(copied ? "Copied log lines." : "Could not copy log lines.");
   }
 
   function handleForget() {
@@ -613,7 +656,9 @@ export default function App() {
         <h2>UART debug log</h2>
         <p className="hint">
           Starts the Pi 5 UART logger service. Pico debug lines then append to{" "}
-          <code>pi5/logs/pico-uart.log</code>. This does not move the machine.
+          <code>pi5/logs/pico-uart.log</code>. Choose how many recent lines to
+          return, then copy them if you need the text elsewhere. This does not
+          move the machine.
         </p>
         <button
           type="button"
@@ -642,6 +687,22 @@ export default function App() {
             }}
           />
         </label>
+        <label className="repeat uart-log-limit">
+          <span>Lines to return</span>
+          <select
+            disabled={uartLogBusy}
+            value={uartLogLimit}
+            onChange={(event) => {
+              setUartLogLimit(Number.parseInt(event.target.value, 10));
+            }}
+          >
+            {UART_LOG_LINE_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </label>
         <button
           type="button"
           className="btn btn-uart-log"
@@ -656,7 +717,20 @@ export default function App() {
           <div className="uart-log-view" aria-live="polite">
             <p>{uartLogs.message}</p>
             {uartLogs.lines.length > 0 ? (
-              <pre>{uartLogs.lines.join("\n")}</pre>
+              <>
+                <pre>{uartLogs.lines.join("\n")}</pre>
+                <button
+                  type="button"
+                  className="btn btn-uart-log uart-log-copy"
+                  disabled={uartLogBusy}
+                  onClick={() => {
+                    void handleUartLogCopy();
+                  }}
+                >
+                  Copy logs
+                </button>
+                {uartLogCopyStatus !== null ? <p>{uartLogCopyStatus}</p> : null}
+              </>
             ) : null}
           </div>
         ) : null}

@@ -106,9 +106,11 @@ bodge ALL=(root) NOPASSWD: /bin/systemctl start cnc-uart-log.service
 
 If `systemctl` lives elsewhere, use the path from `which systemctl`.
 
-The **Read UART logs** button calls `GET /uart-log?minutes=X` (passphrase
-required) and shows lines from `pi5/logs/pico-uart.log` whose timestamps fall
-inside the last X minutes.
+The **Read UART logs** button calls `GET /uart-log?minutes=X&limit=Y`
+(passphrase required) and shows lines from `pi5/logs/pico-uart.log` whose
+timestamps fall inside the last X minutes. `limit` is the newest matching
+lines to return (default 2000, max 100000). `limit=0` returns every matching
+line in that window. The UI can copy the displayed lines to the clipboard.
 
 ### Simulator (no Pico)
 
@@ -296,7 +298,7 @@ frames, padding the last frame with `n`.
 | POST | `/noop` | `n` | No-op / padding |
 | POST | `/commands` | *(batch)* | Arbitrary string of the characters above |
 | POST | `/uart-log/start` | — | Start the Pi 5 UART debug logger service |
-| GET | `/uart-log?minutes=X` | — | Read UART debug lines from the last X minutes |
+| GET | `/uart-log?minutes=X&limit=Y` | — | Read UART debug lines from the last X minutes (`limit=0` returns all matching lines) |
 | GET | `/health` | — | Whether the serial port is open (no auth) |
 | GET | `/commands` | — | Alphabet and path catalog (no auth) |
 

@@ -10,6 +10,7 @@ export type UartLogReadResult = {
   httpStatus: number;
   success: boolean;
   minutes: number;
+  limit: number;
   line_count: number;
   truncated: boolean;
   path: string;
@@ -121,8 +122,13 @@ export async function postSingleCommand(
 export async function fetchUartLogs(
   passphrase: string,
   minutes: number,
+  limit: number,
 ): Promise<UartLogReadResult> {
-  const response = await fetch(`/uart-log?minutes=${encodeURIComponent(String(minutes))}`, {
+  const query = new URLSearchParams({
+    minutes: String(minutes),
+    limit: String(limit),
+  });
+  const response = await fetch(`/uart-log?${query.toString()}`, {
     method: "GET",
     headers: passphraseHeaders(passphrase, false),
   });
@@ -138,6 +144,7 @@ export async function fetchUartLogs(
     httpStatus: response.status,
     success: record.success === true,
     minutes: typeof record.minutes === "number" ? record.minutes : minutes,
+    limit: typeof record.limit === "number" ? record.limit : limit,
     line_count: typeof record.line_count === "number" ? record.line_count : lines.length,
     truncated: record.truncated === true,
     path: typeof record.path === "string" ? record.path : "",

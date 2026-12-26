@@ -42,6 +42,7 @@ body {
 
 button,
 input,
+select,
 textarea {
   font: inherit;
   color: inherit;
@@ -254,8 +255,18 @@ h2 {
   width: 100%;
 }
 
-.uart-log-minutes {
+.uart-log-minutes,
+.uart-log-limit {
   margin: 0.75rem 0;
+}
+
+.uart-log-limit select {
+  min-width: 9.5rem;
+  min-height: var(--tap);
+  padding: 0.4rem 0.6rem;
+  border-radius: 10px;
+  border: 1px solid var(--panel-border);
+  background: #121418;
 }
 
 .uart-log-view {
@@ -269,7 +280,7 @@ h2 {
 }
 
 .uart-log-view pre {
-  margin: 0;
+  margin: 0 0 0.65rem;
   max-height: 16rem;
   overflow: auto;
   padding: 0.7rem;
@@ -280,6 +291,10 @@ h2 {
   font-size: 0.8rem;
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+.uart-log-copy {
+  margin-top: 0.15rem;
 }
 
 .repeat {
