@@ -1,6 +1,13 @@
 /** Firmware alphabet. Letter case is significant. */
 export const PROTOCOL_ALPHABET = "XxYyZzAaBbCcMmSsERn";
 
+/** Software position in millimetres. One firmware step is treated as 1 mm. */
+export type AxisPosition = {
+  x: number;
+  y: number;
+  z: number;
+};
+
 /** Jog and forced-step letters. These need Enable motion first. */
 export const STEP_LETTERS = "XxYyZzAaBbCc";
 
@@ -151,4 +158,35 @@ export function axisPairs(defs: CommandDef[]): [CommandDef, CommandDef][] {
     pairs.push([defs[i], defs[i + 1]]);
   }
   return pairs;
+}
+
+/** Apply protocol step letters to a known software position. Other letters are ignored. */
+export function applyMotionLetters(
+  position: AxisPosition,
+  commands: string,
+): AxisPosition {
+  const next = { ...position };
+  for (const character of commands) {
+    if (character === "X" || character === "A") {
+      next.x += 1;
+    } else if (character === "x" || character === "a") {
+      next.x -= 1;
+    } else if (character === "Y" || character === "B") {
+      next.y += 1;
+    } else if (character === "y" || character === "b") {
+      next.y -= 1;
+    } else if (character === "Z" || character === "C") {
+      next.z += 1;
+    } else if (character === "z" || character === "c") {
+      next.z -= 1;
+    }
+  }
+  return next;
+}
+
+export function formatPosition(position: AxisPosition | null): string {
+  if (position === null) {
+    return "unknown";
+  }
+  return `X ${position.x}  Y ${position.y}  Z ${position.z} mm`;
 }

@@ -69,6 +69,72 @@ textarea {
   gap: 0.85rem;
 }
 
+.app-wide {
+  max-width: 46rem;
+}
+
+.gcode-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.page-hidden {
+  display: none;
+}
+
+.page-nav {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.55rem;
+}
+
+.file-load {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin-bottom: 0.75rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.file-load input {
+  color: var(--text);
+}
+
+.gcode-input {
+  min-height: 14rem;
+  resize: vertical;
+}
+
+.gcode-stop {
+  width: 100%;
+  margin-top: 0.65rem;
+}
+
+.gcode-preview {
+  margin: 0.75rem 0 0;
+  max-height: 18rem;
+  overflow: auto;
+  padding: 0.7rem;
+  border-radius: 10px;
+  border: 1px solid var(--panel-border);
+  background: #121418;
+  font-family: ui-monospace, "Cascadia Code", "SF Mono", Consolas, monospace;
+  font-size: 0.8rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.panel .manual-banner {
+  margin: 0.75rem 0 0;
+}
+
+.panel .manual-banner p,
+.panel .error-banner p {
+  margin: 0.25rem 0;
+}
+
 .topbar {
   position: sticky;
   top: 0;

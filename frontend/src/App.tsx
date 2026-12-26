@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import {
   fetchHealth,
   fetchUartLogs,
@@ -21,14 +21,29 @@ import {
   SPINDLE_OFF,
   SPINDLE_ON,
   STEP_LETTERS,
+  applyMotionLetters,
   axisPairs,
   containsStepCommand,
   findInvalidCommandChar,
+  formatPosition,
   motionEnabledAfter,
   splitManualSpindle,
+  type AxisPosition,
   type CommandDef,
 } from "./commands";
+import { GcodePage } from "./GcodePage";
+import {
+  chunkCommands,
+  planNeedsMotion,
+  type GcodePlan,
+} from "./gcode";
 import { clearPassphrase, loadPassphrase, savePassphrase } from "./passphrase";
+
+type Page = "manual" | "gcode";
+
+function pageFromHash(): Page {
+  return window.location.hash === "#gcode" ? "gcode" : "manual";
+}
 
 const HEALTH_POLL_MS = 4000;
 const MOTION_REQUIRED = "You need to press Enable motion first.";
@@ -256,6 +271,11 @@ export default function App() {
   const [uartLogs, setUartLogs] = useState<UartLogReadResult | null>(null);
   const [uartLogBusy, setUartLogBusy] = useState(false);
   const [uartLogCopyStatus, setUartLogCopyStatus] = useState<string | null>(null);
+  const [page, setPage] = useState<Page>(() => pageFromHash());
+  const [position, setPosition] = useState<AxisPosition | null>(null);
+  const [gcodeRunning, setGcodeRunning] = useState(false);
+  const [gcodeNotice, setGcodeNotice] = useState<string | null>(null);
+  const gcodeAbort = useRef(false);
 
   const refreshHealth = useCallback(async () => {
     try {
@@ -274,6 +294,37 @@ export default function App() {
     }, HEALTH_POLL_MS);
     return () => window.clearInterval(id);
   }, [refreshHealth]);
+
+  useEffect(() => {
+    function onHashChange() {
+      setPage(pageFromHash());
+    }
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
+
+  function goToPage(next: Page) {
+    setPage(next);
+    const hash = next === "gcode" ? "#gcode" : "#manual";
+    if (window.location.hash !== hash) {
+      window.location.hash = hash;
+    }
+  }
+
+  function noteStepResult(commands: string, next: CommandResult | null) {
+    if (next === null || next.unauthorized) {
+      return;
+    }
+    if (!next.success) {
+      if (containsStepCommand(commands)) {
+        setPosition(null);
+      }
+      return;
+    }
+    setPosition((current) =>
+      current === null ? null : applyMotionLetters(current, commands),
+    );
+  }
 
   function lockoutFrom401(next: CommandResult) {
     clearPassphrase();
@@ -338,7 +389,13 @@ export default function App() {
     if (STEP_LETTERS.includes(command.letter) && refuseUntilMotionEnabled()) {
       return;
     }
-    void runCommand((passphrase) => postSingleCommand(command.path, passphrase, repeat));
+    void runCommand((passphrase) =>
+      postSingleCommand(command.path, passphrase, repeat),
+    ).then((next) => {
+      if (STEP_LETTERS.includes(command.letter)) {
+        noteStepResult(command.letter.repeat(repeat), next);
+      }
+    });
   }
 
   function askSpindle(on: boolean) {
@@ -371,8 +428,10 @@ export default function App() {
     }
   }
 
-  function handleEstopTrigger(_command: CommandDef) {
+  function handleEstopTrigger(_command?: CommandDef) {
     setManualNotice(null);
+    gcodeAbort.current = true;
+    setPosition(null);
     void runCommand((passphrase) =>
       postSingleCommand(ESTOP_TRIGGER.path, passphrase, 1),
     );
@@ -417,6 +476,7 @@ export default function App() {
         return;
       }
       sentAny = true;
+      noteStepResult(segment.commands, next);
       if (next.frames_sent.length > 0 && (next.success || next.error === null)) {
         motionNow = motionEnabledAfter(next.frames_sent.join(""), motionNow);
         setMotionEnabled(motionNow);
@@ -442,6 +502,139 @@ export default function App() {
         ? null
         : `Nothing spindle-related was sent. Asked you to switch the spindle ${asked.join(", then ")}.`,
     );
+  }
+
+  async function waitWhileRunning(ms: number): Promise<boolean> {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      if (gcodeAbort.current) {
+        return false;
+      }
+      const slice = Math.min(50, end - Date.now());
+      await new Promise((resolve) => {
+        window.setTimeout(resolve, slice);
+      });
+    }
+    return !gcodeAbort.current;
+  }
+
+  async function handleGcodeRun(plan: GcodePlan) {
+    setGcodeNotice(null);
+    setManualNotice(null);
+    if (!plan.ok) {
+      return;
+    }
+    if (planNeedsMotion(plan) && refuseUntilMotionEnabled()) {
+      return;
+    }
+
+    const passphrase = loadPassphrase();
+    if (passphrase === null) {
+      setUnlocked(false);
+      setGateError("Passphrase is missing. Enter it again.");
+      return;
+    }
+
+    gcodeAbort.current = false;
+    setGcodeRunning(true);
+    setBusy(true);
+    setResult(null);
+
+    let motionNow = motionEnabled;
+    let stopped = false;
+
+    try {
+      for (const action of plan.actions) {
+        if (gcodeAbort.current) {
+          stopped = true;
+          break;
+        }
+
+        if (action.kind === "set-position") {
+          setPosition({ ...action.position });
+          continue;
+        }
+
+        if (action.kind === "spindle-on" || action.kind === "spindle-off") {
+          askSpindle(action.kind === "spindle-on");
+          continue;
+        }
+
+        if (action.kind === "dwell") {
+          const finished = await waitWhileRunning(action.ms);
+          if (!finished) {
+            stopped = true;
+            break;
+          }
+          continue;
+        }
+
+        if (action.kind === "pause") {
+          const continued = window.confirm(action.message);
+          if (!continued) {
+            stopped = true;
+            break;
+          }
+          continue;
+        }
+
+        for (const chunk of chunkCommands(action.commands)) {
+          if (gcodeAbort.current) {
+            stopped = true;
+            break;
+          }
+          try {
+            const next = await postBatchCommands(chunk, passphrase);
+            if (next.unauthorized) {
+              lockoutFrom401(next);
+              setPosition(null);
+              return;
+            }
+            setResult(next);
+            noteStepResult(chunk, next);
+            if (next.frames_sent.length > 0 && (next.success || next.error === null)) {
+              motionNow = motionEnabledAfter(next.frames_sent.join(""), motionNow);
+              setMotionEnabled(motionNow);
+              if (motionNow) {
+                setMotionWarn(null);
+              }
+            }
+            if (!next.success) {
+              setGcodeNotice("G-code stopped after a failed command. Software position is unknown.");
+              return;
+            }
+          } catch (error) {
+            const message = error instanceof Error ? error.message : "Request failed";
+            setResult({
+              httpStatus: 0,
+              success: false,
+              message,
+              frames_sent: [],
+              commands_executed: null,
+              failing_frame_index: null,
+              error: "network",
+              unauthorized: false,
+            });
+            setPosition(null);
+            setGcodeNotice("G-code stopped after a network error. Software position is unknown.");
+            return;
+          }
+        }
+        if (stopped) {
+          break;
+        }
+      }
+
+      if (stopped || gcodeAbort.current) {
+        setGcodeNotice("Stopped sending G-code. Check software position before running more.");
+      } else {
+        setPosition(plan.endPosition === null ? null : { ...plan.endPosition });
+        setGcodeNotice("G-code finished.");
+      }
+    } finally {
+      setBusy(false);
+      setGcodeRunning(false);
+    }
   }
 
   function handleUartLogStart() {
@@ -527,7 +720,7 @@ export default function App() {
   }
 
   return (
-    <div className="app">
+    <div className={page === "gcode" ? "app app-wide" : "app"}>
       <header className="topbar">
         <div>
           <h1>CNC Controller</h1>
@@ -540,8 +733,83 @@ export default function App() {
         </button>
       </header>
 
+      <nav className="page-nav" aria-label="Controller pages">
+        <button
+          type="button"
+          className={page === "manual" ? "btn btn-primary" : "btn"}
+          onClick={() => goToPage("manual")}
+        >
+          Manual
+        </button>
+        <button
+          type="button"
+          className={page === "gcode" ? "btn btn-primary" : "btn"}
+          onClick={() => goToPage("gcode")}
+        >
+          G-code
+        </button>
+      </nav>
+
       <ResultPanel result={result} busy={busy} />
       {manualNotice !== null ? <p className="manual-banner">{manualNotice}</p> : null}
+
+      <div className={page === "gcode" ? "gcode-shell" : "gcode-shell page-hidden"}>
+        <GcodePage
+          busy={busy}
+          running={gcodeRunning}
+          motionEnabled={motionEnabled}
+          motionWarn={motionWarn}
+          position={position}
+          notice={gcodeNotice}
+          onEnableMotion={() => {
+            void handleMotion(true);
+          }}
+          onDisableMotion={() => {
+            void handleMotion(false);
+          }}
+          onEstop={() => handleEstopTrigger()}
+          onEstopReset={() => handleSingle(ESTOP_RESET)}
+          onSetOrigin={() => setPosition({ x: 0, y: 0, z: 0 })}
+          onClearPosition={() => setPosition(null)}
+          onRun={(plan) => {
+            void handleGcodeRun(plan);
+          }}
+          onStop={() => {
+            gcodeAbort.current = true;
+          }}
+        />
+      </div>
+      {page === "manual" ? (
+        <>
+      <section className="panel">
+        <h2>Software position</h2>
+        <p className="hint">
+          One step is treated as 1 mm. Set origin here before using G-code.
+          Jog and command-string moves update this count. A failed step or
+          emergency stop marks it unknown.
+        </p>
+        <p className={position === null ? "motion-status motion-off" : "motion-status motion-on"}>
+          {formatPosition(position)}
+        </p>
+        <div className="hazard-row">
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={busy}
+            onClick={() => setPosition({ x: 0, y: 0, z: 0 })}
+          >
+            Set origin here (X0 Y0 Z0)
+          </button>
+          <button
+            type="button"
+            className="btn"
+            disabled={busy}
+            onClick={() => setPosition(null)}
+          >
+            Mark position unknown
+          </button>
+        </div>
+      </section>
 
       <section className="panel">
         <h2>Motion</h2>
@@ -808,6 +1076,8 @@ export default function App() {
           Send
         </button>
       </section>
+        </>
+      ) : null}
     </div>
   );
 }
