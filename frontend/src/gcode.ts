@@ -1,15 +1,22 @@
 /** Translate a G-code subset into the existing one-step protocol.
 
-Assumes 1 firmware step = 1 mm. The Pico still only understands
-XxYyZzAaBbCcMmSsERn; this module never talks to the API itself.
+Millimetres are converted with the per-axis ballscrew scales in machine.ts.
+The Pico still only understands XxYyZzAaBbCcMmSsERn; this module never
+talks to the API itself.
 */
 
 import {
   containsStepCommand,
   type AxisPosition,
 } from "./commands";
+import {
+  axisFromWord,
+  formatPosition,
+  mmPerStep,
+  mmToSteps,
+  stepsToMm,
+} from "./machine";
 
-export const MM_PER_STEP = 1;
 export const COMMAND_CHUNK_SIZE = 500;
 export const MAX_STEP_COMMANDS = 50000;
 export const MAX_DWELL_MS = 300_000;
@@ -402,9 +409,7 @@ export function compileGcode(
       }
       stepCount += drilled.length;
       if (stepCount > MAX_STEP_COMMANDS) {
-        fail(
-          `Program is too long. Limit is ${MAX_STEP_COMMANDS} steps at 1 mm per step.`,
-        );
+        fail(`Program is too long. Limit is ${MAX_STEP_COMMANDS} steps.`);
         continue;
       }
       pushSend(actions, drilled);
@@ -418,9 +423,7 @@ export function compileGcode(
       }
       stepCount += arc.length;
       if (stepCount > MAX_STEP_COMMANDS) {
-        fail(
-          `Program is too long. Limit is ${MAX_STEP_COMMANDS} steps at 1 mm per step.`,
-        );
+        fail(`Program is too long. Limit is ${MAX_STEP_COMMANDS} steps.`);
         continue;
       }
       pushSend(actions, arc);
@@ -434,9 +437,7 @@ export function compileGcode(
     const moved = emitLine(state, target);
     stepCount += moved.length;
     if (stepCount > MAX_STEP_COMMANDS) {
-      fail(
-        `Program is too long. Limit is ${MAX_STEP_COMMANDS} steps at 1 mm per step.`,
-      );
+      fail(`Program is too long. Limit is ${MAX_STEP_COMMANDS} steps.`);
       continue;
     }
     pushSend(actions, moved);
@@ -488,9 +489,7 @@ export function formatPlanPreview(plan: GcodePlan): string {
     if (action.kind === "send") {
       lines.push(action.commands);
     } else if (action.kind === "set-position") {
-      lines.push(
-        `[set position X${action.position.x} Y${action.position.y} Z${action.position.z}]`,
-      );
+      lines.push(`[set position ${formatPosition(action.position)}]`);
     } else if (action.kind === "spindle-on") {
       lines.push("[ask: spindle on]");
     } else if (action.kind === "spindle-off") {
@@ -647,12 +646,18 @@ function planArc(
 
   const start = state.position;
   const plane = planeAxes(state.plane);
-  const startA = axisValue(start, plane.a);
-  const startB = axisValue(start, plane.b);
-  const endA = axisValue(target, plane.a);
-  const endB = axisValue(target, plane.b);
-  const startC = axisValue(start, plane.c);
-  const endC = axisValue(target, plane.c);
+  const startASteps = axisValue(start, plane.a);
+  const startBSteps = axisValue(start, plane.b);
+  const endASteps = axisValue(target, plane.a);
+  const endBSteps = axisValue(target, plane.b);
+  const startCSteps = axisValue(start, plane.c);
+  const endCSteps = axisValue(target, plane.c);
+  const startA = stepsToMm(plane.a, startASteps);
+  const startB = stepsToMm(plane.b, startBSteps);
+  const endA = stepsToMm(plane.a, endASteps);
+  const endB = stepsToMm(plane.b, endBSteps);
+  const startC = stepsToMm(plane.c, startCSteps);
+  const endC = stepsToMm(plane.c, endCSteps);
 
   let centerA: number;
   let centerB: number;
@@ -699,10 +704,15 @@ function planArc(
     fail("Arc radius is zero.");
     return null;
   }
-  if (Math.abs(radiusStart - radiusEnd) > 0.51) {
+  const radiusTolerance = Math.max(
+    0.5,
+    mmPerStep(plane.a),
+    mmPerStep(plane.b),
+  );
+  if (Math.abs(radiusStart - radiusEnd) > radiusTolerance) {
     warnings.push({
       line: lineNumber,
-      message: "Arc start and end radii differ by more than 0.5 mm after stepping.",
+      message: "Arc start and end radii differ by more than half a millimetre after stepping.",
     });
   }
 
@@ -725,18 +735,19 @@ function planArc(
   }
 
   const arcLength = Math.abs(sweep) * radiusStart;
-  const segments = Math.max(1, Math.ceil(arcLength / MM_PER_STEP));
+  const chordMm = Math.min(mmPerStep(plane.a), mmPerStep(plane.b), mmPerStep(plane.c));
+  const segments = Math.max(1, Math.ceil(arcLength / chordMm));
   let commands = "";
   for (let i = 1; i <= segments; i += 1) {
     const fraction = i / segments;
     const angle = startAngle + sweep * fraction;
     const point: AxisPosition = { ...state.position };
-    const a = i === segments ? endA : Math.round(centerA + radiusStart * Math.cos(angle));
-    const b = i === segments ? endB : Math.round(centerB + radiusStart * Math.sin(angle));
-    const c = i === segments ? endC : Math.round(startC + (endC - startC) * fraction);
-    setAxisValue(point, plane.a, a);
-    setAxisValue(point, plane.b, b);
-    setAxisValue(point, plane.c, c);
+    const aMm = i === segments ? endA : centerA + radiusStart * Math.cos(angle);
+    const bMm = i === segments ? endB : centerB + radiusStart * Math.sin(angle);
+    const cMm = i === segments ? endC : startC + (endC - startC) * fraction;
+    setAxisValue(point, plane.a, i === segments ? endASteps : mmToSteps(plane.a, aMm));
+    setAxisValue(point, plane.b, i === segments ? endBSteps : mmToSteps(plane.b, bMm));
+    setAxisValue(point, plane.c, i === segments ? endCSteps : mmToSteps(plane.c, cMm));
     commands += emitLine(state, point);
   }
   return commands;
@@ -758,7 +769,7 @@ function planCannedDrill(
     state.cannedZ = state.absolute ? z : state.position.z + z;
   }
   if (axisWords.R !== undefined) {
-    const r = unitsToSteps(axisWords.R, state.units, warnings, lineNumber, "R");
+    const r = unitsToSteps(axisWords.R, state.units, warnings, lineNumber, "Z");
     state.cannedR = state.absolute ? r : state.position.z + r;
   }
   if (state.cannedZ === null || state.cannedR === null) {
@@ -831,11 +842,23 @@ function unitsToSteps(
   axis: string,
 ): number {
   const mm = toMm(value, units);
-  const steps = Math.round(mm / MM_PER_STEP);
-  if (Math.abs(mm - steps * MM_PER_STEP) > 1e-9) {
+  const machineAxis = axisFromWord(axis);
+  const scale = mmPerStep(machineAxis);
+  if (!(scale > 0)) {
     warnings.push({
       line: lineNumber,
-      message: `${axis}${trimNumber(value)} ${units} rounds to ${steps} mm because 1 step = 1 mm.`,
+      message: `${machineAxis.toUpperCase()} mm/step must be greater than zero.`,
+    });
+    return 0;
+  }
+  const steps = mmToSteps(machineAxis, mm);
+  const reached = stepsToMm(machineAxis, steps);
+  if (Math.abs(mm - reached) > 1e-9) {
+    warnings.push({
+      line: lineNumber,
+      message:
+        `${axis}${trimNumber(value)} ${units} rounds to ${steps} ${machineAxis.toUpperCase()} steps ` +
+        `(${reached} mm at ${scale} mm/step).`,
     });
   }
   return steps;

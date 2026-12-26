@@ -25,7 +25,6 @@ import {
   axisPairs,
   containsStepCommand,
   findInvalidCommandChar,
-  formatPosition,
   motionEnabledAfter,
   splitManualSpindle,
   type AxisPosition,
@@ -37,6 +36,7 @@ import {
   planNeedsMotion,
   type GcodePlan,
 } from "./gcode";
+import { formatPosition, formatScaleSummary } from "./machine";
 import { clearPassphrase, loadPassphrase, savePassphrase } from "./passphrase";
 
 type Page = "manual" | "gcode";
@@ -784,8 +784,10 @@ export default function App() {
       <section className="panel">
         <h2>Software position</h2>
         <p className="hint">
-          One step is treated as 1 mm. Set origin here before using G-code.
-          Jog and command-string moves update this count. A failed step or
+          Step size: {formatScaleSummary()}. Edit MM_PER_STEP_X,
+          MM_PER_STEP_Y, and MM_PER_STEP_Z in frontend/src/machine.ts after
+          measuring each ballscrew. Set origin here before using G-code.
+          Jog and command-string moves update this position. A failed step or
           emergency stop marks it unknown.
         </p>
         <p className={position === null ? "motion-status motion-off" : "motion-status motion-on"}>

@@ -1,7 +1,7 @@
 /** Firmware alphabet. Letter case is significant. */
 export const PROTOCOL_ALPHABET = "XxYyZzAaBbCcMmSsERn";
 
-/** Software position in millimetres. One firmware step is treated as 1 mm. */
+/** Software position in firmware steps from the user-set origin. */
 export type AxisPosition = {
   x: number;
   y: number;
@@ -184,9 +184,3 @@ export function applyMotionLetters(
   return next;
 }
 
-export function formatPosition(position: AxisPosition | null): string {
-  if (position === null) {
-    return "unknown";
-  }
-  return `X ${position.x}  Y ${position.y}  Z ${position.z} mm`;
-}

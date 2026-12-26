@@ -1,15 +1,12 @@
 import { useMemo, useState, type ChangeEvent } from "react";
-import {
-  formatPosition,
-  type AxisPosition,
-} from "./commands";
+import { type AxisPosition } from "./commands";
 import {
   COMMAND_CHUNK_SIZE,
   compileGcode,
   formatPlanPreview,
-  MM_PER_STEP,
   type GcodePlan,
 } from "./gcode";
+import { formatPosition, formatScaleSummary } from "./machine";
 
 const SAMPLE_PROGRAM = `G21 G90 G17
 G0 X0 Y0 Z5
@@ -104,9 +101,11 @@ export function GcodePage({
       <section className="panel">
         <h2>Software position</h2>
         <p className="hint">
-          Each firmware step is treated as {MM_PER_STEP} mm. Jogging on the
-          Manual page updates this count after you set origin. A failed move
-          or emergency stop marks the position unknown.
+          Step size: {formatScaleSummary()}. Edit MM_PER_STEP_X,
+          MM_PER_STEP_Y, and MM_PER_STEP_Z in frontend/src/machine.ts after
+          measuring each ballscrew. Jogging on the Manual page updates this
+          position after you set origin. A failed move or emergency stop
+          marks the position unknown.
         </p>
         <p className={position === null ? "motion-status motion-off" : "motion-status motion-on"}>
           {formatPosition(position)}
